@@ -1065,15 +1065,21 @@ async fn api_favorites(
             "custom_icon": custom_icon,
         }));
     }
-    let mut ids_stmt = conn
-        .prepare("SELECT DISTINCT track_id FROM favorite_tracks")
+    let mut count_stmt = conn
+        .prepare("SELECT track_id, COUNT(*) FROM favorite_tracks GROUP BY track_id")
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let track_ids: Vec<String> = ids_stmt
-        .query_map([], |row| row.get(0))
+    let counted: Vec<(String, i64)> = count_stmt
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .filter_map(Result::ok)
         .collect();
-    Ok(Json(serde_json::json!({ "lists": lists, "track_ids": track_ids })))
+    let mut track_ids = Vec::new();
+    let mut counts = serde_json::Map::new();
+    for (id, n) in counted {
+        counts.insert(id.clone(), serde_json::json!(n));
+        track_ids.push(id);
+    }
+    Ok(Json(serde_json::json!({ "lists": lists, "track_ids": track_ids, "counts": counts })))
 }
 
 async fn api_favorite_create(
@@ -2639,7 +2645,7 @@ async fn main() {
     let logins = Arc::new(Mutex::new(HashMap::new()));
     let http = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
-        .user_agent("NaviRadio/0.2.54 (https://github.com/BrunoNayrb/brunos-haos-apps)")
+        .user_agent("NaviRadio/0.2.55 (https://github.com/BrunoNayrb/brunos-haos-apps)")
         .build()
         .unwrap();
 
@@ -2686,7 +2692,7 @@ async fn main() {
     let admin_listener = tokio::net::TcpListener::bind(admin_addr).await.unwrap();
     let public_listener = tokio::net::TcpListener::bind(public_addr).await.unwrap();
     log_ha(&format!(
-        "version 0.2.54 listening admin={ingress_port} public={public_port}"
+        "version 0.2.55 listening admin={ingress_port} public={public_port}"
     ));
 
     tokio::select! {

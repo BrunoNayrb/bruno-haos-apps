@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.55
+
+- Hovering a filled heart says how many favorites lists that song is in, and that a click adds it to another list.
+
 ## 0.2.54
 
 - The favorites heart sits to the right of the title in the bottom player and the large player. It adds the playing song to a list, or removes it while that list is open.

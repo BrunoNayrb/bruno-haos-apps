@@ -900,6 +900,7 @@
     let stationReasons = {};
     let favoriteLists = [];
     let favoriteTrackIds = new Set();
+    let favoriteCounts = {};
     let activeListId = null;
     let favTrack = null;
     let favCreating = false;
@@ -1136,6 +1137,8 @@
       const data = await res.json();
       favoriteLists = data.lists || [];
       favoriteTrackIds = new Set(data.track_ids || []);
+      Object.keys(favoriteCounts).forEach(key => delete favoriteCounts[key]);
+      Object.assign(favoriteCounts, data.counts || {});
     }
 
     async function loadStations() {
@@ -1367,7 +1370,7 @@
         const inThisList = !!activeListId;
         const faved = inThisList || favoriteTrackIds.has(track.id);
         heart.className = 'song-heart' + (faved ? ' faved' : '');
-        heart.title = inThisList ? 'Remove from this list' : 'Add to a favorites list';
+        heart.title = favTip(track.id, inThisList);
         heart.innerHTML = svgHeart(faved);
         heart.onclick = (event) => {
           event.stopPropagation();
@@ -1577,6 +1580,17 @@
       syncPlayerHearts();
     }
 
+    function favTip(trackId, removes) {
+      const count = Math.max(0, Number(favoriteCounts[trackId]) || 0);
+      const shown = removes ? Math.max(count, 1) : count;
+      if (shown > 0) {
+        const label = shown === 1 ? '1 Fav' : shown + ' Favs';
+        const action = removes ? 'Click to remove from this list' : 'Click to add to a new list';
+        return 'Added to ' + label + '\n' + action;
+      }
+      return 'Click to add to a new list';
+    }
+
     function playingFromOpenList() {
       return !!(activeListId && current && stationTracks.some(track => track.id === current.id));
     }
@@ -1591,7 +1605,7 @@
         }
         button.hidden = false;
         button.classList.toggle('faved', faved);
-        button.title = inThisList ? 'Remove from this list' : 'Add to a favorites list';
+        button.title = favTip(current.id, inThisList);
         button.innerHTML = svgHeart(faved);
       });
     }
