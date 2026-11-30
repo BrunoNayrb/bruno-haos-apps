@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.53
+
+- The pencil on an open icon is only the icon. It is white with a black edge so it stays visible on light and dark covers.
+
 ## 0.2.52
 
 - Add, Create New, and Save are outline buttons. They fill in on hover and press down when clicked.
