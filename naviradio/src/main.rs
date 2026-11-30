@@ -101,6 +101,16 @@ struct FavReq {
     favorite: bool,
 }
 
+#[derive(Deserialize)]
+struct NameReq {
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct TrackIdReq {
+    track_id: String,
+}
+
 fn subsonic_auth_params(user: &str, pass: &str) -> Vec<(String, String)> {
     let salt: String = (0..8)
         .map(|_| rand::thread_rng().sample(rand::distributions::Alphanumeric) as char)
@@ -499,6 +509,15 @@ fn init_db(path: &str) -> Connection {
             track_id TEXT NOT NULL,
             reason TEXT NOT NULL,
             PRIMARY KEY (station_id, track_id)
+        );
+        CREATE TABLE IF NOT EXISTS favorite_lists (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS favorite_tracks (
+            list_id TEXT NOT NULL,
+            track_id TEXT NOT NULL,
+            PRIMARY KEY (list_id, track_id)
         );
         ",
     )
@@ -931,6 +950,185 @@ async fn api_toggle_favorite(
         params![val, station_id],
     );
     Ok(Json(serde_json::json!({ "status": "ok", "is_favorite": val })))
+}
+
+async fn api_favorites(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    if !is_authenticated(&state, &headers) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let conn = state.db.lock().unwrap();
+    let mut lists = Vec::new();
+    let mut stmt = conn
+        .prepare("SELECT id, name FROM favorite_lists ORDER BY name COLLATE NOCASE")
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let rows = stmt
+        .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    for (id, name) in rows.filter_map(Result::ok) {
+        let count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM favorite_tracks WHERE list_id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .unwrap_or(0);
+        let cover_id: String = conn
+            .query_row(
+                "SELECT t.cover_id FROM favorite_tracks f
+                 JOIN tracks t ON t.id = f.track_id
+                 WHERE f.list_id = ?1 AND t.cover_id != ''
+                 LIMIT 1",
+                params![id],
+                |row| row.get(0),
+            )
+            .unwrap_or_default();
+        lists.push(serde_json::json!({
+            "id": id,
+            "name": name,
+            "count": count,
+            "cover_id": cover_id,
+        }));
+    }
+    let mut ids_stmt = conn
+        .prepare("SELECT DISTINCT track_id FROM favorite_tracks")
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let track_ids: Vec<String> = ids_stmt
+        .query_map([], |row| row.get(0))
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .filter_map(Result::ok)
+        .collect();
+    Ok(Json(serde_json::json!({ "lists": lists, "track_ids": track_ids })))
+}
+
+async fn api_favorite_create(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<NameReq>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    if !is_authenticated(&state, &headers) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let name = req.name.trim();
+    if name.is_empty() || name.len() > 80 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let id = format!("fav-{}", uuid::Uuid::new_v4());
+    let conn = state.db.lock().unwrap();
+    conn.execute(
+        "INSERT INTO favorite_lists (id, name) VALUES (?1, ?2)",
+        params![id, name],
+    )
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(serde_json::json!({ "id": id, "name": name })))
+}
+
+async fn api_favorite_rename(
+    State(state): State<AppState>,
+    Path(list_id): Path<String>,
+    headers: HeaderMap,
+    Json(req): Json<NameReq>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    if !is_authenticated(&state, &headers) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let name = req.name.trim();
+    if name.is_empty() || name.len() > 80 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let conn = state.db.lock().unwrap();
+    let changed = conn
+        .execute(
+            "UPDATE favorite_lists SET name = ?1 WHERE id = ?2",
+            params![name, list_id],
+        )
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    if changed == 0 {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    Ok(Json(serde_json::json!({ "id": list_id, "name": name })))
+}
+
+async fn api_favorite_add_track(
+    State(state): State<AppState>,
+    Path(list_id): Path<String>,
+    headers: HeaderMap,
+    Json(req): Json<TrackIdReq>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    if !is_authenticated(&state, &headers) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let conn = state.db.lock().unwrap();
+    let exists: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM favorite_lists WHERE id = ?1",
+            params![list_id],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
+    if exists == 0 {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    conn.execute(
+        "INSERT OR IGNORE INTO favorite_tracks (list_id, track_id) VALUES (?1, ?2)",
+        params![list_id, req.track_id],
+    )
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(serde_json::json!({ "status": "ok" })))
+}
+
+async fn api_favorite_remove_track(
+    State(state): State<AppState>,
+    Path((list_id, track_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    if !is_authenticated(&state, &headers) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let conn = state.db.lock().unwrap();
+    conn.execute(
+        "DELETE FROM favorite_tracks WHERE list_id = ?1 AND track_id = ?2",
+        params![list_id, track_id],
+    )
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(serde_json::json!({ "status": "ok" })))
+}
+
+async fn api_favorite_tracks(
+    State(state): State<AppState>,
+    Path(list_id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<TrackOut>>, StatusCode> {
+    if !is_authenticated(&state, &headers) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let conn = state.db.lock().unwrap();
+    let mut stmt = conn
+        .prepare(
+            "SELECT t.id, t.title, t.artist, t.album, t.duration
+             FROM favorite_tracks f
+             JOIN tracks t ON t.id = f.track_id
+             WHERE f.list_id = ?1
+             ORDER BY t.artist, t.album, t.title",
+        )
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let tracks = stmt
+        .query_map(params![list_id], |row| {
+            Ok(TrackOut {
+                id: row.get(0)?,
+                title: row.get(1)?,
+                artist: row.get(2)?,
+                album: row.get(3)?,
+                duration: row.get(4)?,
+                is_fringe: false,
+            })
+        })
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .filter_map(Result::ok)
+        .collect();
+    Ok(Json(tracks))
 }
 
 async fn api_station_tracks(
@@ -2256,6 +2454,10 @@ fn build_router(state: AppState) -> Router {
         .route("/api/login", post(api_login))
         .route("/api/logout", post(api_logout))
         .route("/api/stations", get(api_stations))
+        .route("/api/favorites", get(api_favorites).post(api_favorite_create))
+        .route("/api/favorites/:id/rename", post(api_favorite_rename))
+        .route("/api/favorites/:id/tracks", get(api_favorite_tracks).post(api_favorite_add_track))
+        .route("/api/favorites/:id/tracks/:track_id", delete(api_favorite_remove_track))
         .route("/api/stations/:id/favorite", post(api_toggle_favorite))
         .route("/api/stations/:id/tracks", get(api_station_tracks))
         .route("/api/stations/:id/reasons", get(api_station_reasons))
@@ -2293,7 +2495,7 @@ async fn main() {
     let logins = Arc::new(Mutex::new(HashMap::new()));
     let http = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
-        .user_agent("NaviRadio/0.2.50 (https://github.com/BrunoNayrb/brunos-haos-apps)")
+        .user_agent("NaviRadio/0.2.51 (https://github.com/BrunoNayrb/brunos-haos-apps)")
         .build()
         .unwrap();
 
@@ -2340,7 +2542,7 @@ async fn main() {
     let admin_listener = tokio::net::TcpListener::bind(admin_addr).await.unwrap();
     let public_listener = tokio::net::TcpListener::bind(public_addr).await.unwrap();
     log_ha(&format!(
-        "version 0.2.50 listening admin={ingress_port} public={public_port}"
+        "version 0.2.51 listening admin={ingress_port} public={public_port}"
     ));
 
     tokio::select! {

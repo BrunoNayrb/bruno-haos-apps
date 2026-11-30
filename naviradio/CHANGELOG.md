@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.51
+
+- Favorites are song lists. The heart next to a title adds that song to a named list. Opening a list plays it like a station, and the filled heart there removes the song.
+
 ## 0.2.50
 
 - Every song in a genre station lists all of the genre tags on the file. A song that is also in another station shows those tags too, including a broad tag that was dropped.

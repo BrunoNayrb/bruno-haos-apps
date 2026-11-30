@@ -142,6 +142,66 @@
     }
     button.side-heart:hover { background: transparent; color: #fb7185; }
     button.side-heart.faved { color: #fb7185; }
+    button.song-heart {
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      background: transparent;
+      color: var(--muted);
+      border: none;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    button.song-heart:hover, button.song-heart.faved { color: #fb7185; }
+    .t-title-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+    .fav-pop {
+      position: fixed;
+      z-index: 80;
+      width: 340px;
+      max-height: 360px;
+      overflow: auto;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      box-shadow: 0 16px 40px rgba(0,0,0,0.45);
+    }
+    .fav-pop.hidden { display: none; }
+    .fav-pop-head { display: flex; justify-content: flex-start; margin-bottom: 8px; }
+    .fav-word {
+      background: transparent;
+      border: none;
+      color: #a78bfa;
+      font-weight: 650;
+      cursor: pointer;
+      padding: 4px 0;
+    }
+    .fav-word:hover { color: #c4b5fd; }
+    .fav-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+    .fav-row input {
+      flex: 1;
+      min-width: 0;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      padding: 6px 8px;
+    }
+    .fav-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    button.fav-pencil {
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      background: transparent;
+      color: var(--muted);
+      border: none;
+      display: grid;
+      place-items: center;
+    }
+    button.fav-pencil:hover { color: var(--text); }
+    .fav-add { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
     .main-pane { overflow-y: auto; padding: 22px 28px 28px; }
     .admin-panel {
       background: var(--panel);
@@ -205,6 +265,7 @@
     .track-row.current { background: #243044; }
     .track-row.current .t-title { color: #60a5fa; }
     .t-title, .t-artist, .t-album { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .t-title { display: flex; align-items: center; gap: 8px; }
     .t-why { display: block; margin-top: 2px; font-size: 11px; color: #8b93a7; }
     .t-num, .t-time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 0.85rem; }
     .empty-main { color: var(--muted); margin-top: 48px; }
@@ -629,6 +690,8 @@
     </main>
   </div>
 
+  <div id="favPop" class="fav-pop hidden"></div>
+
   <div id="queuePanel" class="queue-panel hidden">
     <h3>Radio queue</h3>
     <div id="queueList"></div>
@@ -660,7 +723,7 @@
       </div>
     </div>
     <div class="player-tools">
-      <button class="icon-btn" id="favBtn" title="Favorite station"></button>
+      <button class="icon-btn" id="favBtn" title="Favorite station" hidden></button>
       <button class="icon-btn" id="queueBtn" title="Radio queue"></button>
     </div>
     <audio id="audioEl" preload="auto"></audio>
@@ -705,6 +768,12 @@
     let stations = [];
     let stationTracks = [];
     let stationReasons = {};
+    let favoriteLists = [];
+    let favoriteTrackIds = new Set();
+    let activeListId = null;
+    let favTrack = null;
+    let favCreating = false;
+    let favEditingId = null;
     let activeStationId = null;
     let queue = [];
     let history = [];
@@ -747,7 +816,6 @@
     document.getElementById('muteBtn').innerHTML = svgVol;
     document.getElementById('queueBtn').innerHTML = svgList;
     document.getElementById('playPauseBtn').innerHTML = svgPlay;
-    document.getElementById('favBtn').innerHTML = svgHeart(false);
     document.getElementById('prevBtn').onclick = playPrevious;
     document.getElementById('stopBtn').onclick = stopPlayback;
     document.getElementById('nextBtn').onclick = () => playNext();
@@ -775,7 +843,6 @@
     document.getElementById('nowProgress').onclick = seekAudio;
     document.getElementById('npCover').onclick = () => { if (current) openNowPlaying(); };
     document.getElementById('playPauseBtn').onclick = togglePlay;
-    document.getElementById('favBtn').onclick = toggleActiveFavorite;
     document.getElementById('queueBtn').onclick = toggleQueuePanel;
     document.getElementById('progress').onclick = seekAudio;
 
@@ -897,6 +964,7 @@
     }
 
     function stationGroup(st) {
+      if (st.category === 'Favorites') return 'Favorites';
       if (st.category === 'Unsorted') return 'Not in a Station';
       if (st.category === 'Artist Stations') return 'Artist Stations';
       if (st.category === 'Era Stations' || st.category === 'Decade Stations') return 'Era Stations';
@@ -911,16 +979,37 @@
     }
 
     function activeStation() {
+      if (activeListId) {
+        const list = favoriteLists.find(item => item.id === activeListId);
+        if (!list) return null;
+        return {
+          id: list.id,
+          name: list.name,
+          category: 'Favorites',
+          description: '',
+          cover_id: list.cover_id || '',
+          is_favorite: false
+        };
+      }
       return stations.find(s => s.id === activeStationId) || null;
+    }
+
+    async function loadFavorites() {
+      const res = await fetch('api/favorites', { headers: apiHeaders() });
+      if (!res.ok) return;
+      const data = await res.json();
+      favoriteLists = data.lists || [];
+      favoriteTrackIds = new Set(data.track_ids || []);
     }
 
     async function loadStations() {
       const res = await fetch('api/stations', { headers: apiHeaders() });
       if (!res.ok) return;
       stations = await res.json();
+      await loadFavorites();
       renderSidebar();
-      renderFavoriteButton();
-      if (!activeStationId) renderDetail();
+      if (!activeStationId && !activeListId) renderDetail();
+      else if (activeListId) await loadFavoriteTracks();
     }
 
     function eraRank(name) {
@@ -933,39 +1022,59 @@
     function renderSidebar() {
       const sidebar = document.getElementById('sidebar');
       sidebar.innerHTML = '';
-      if (stations.length === 0) {
+      if (stations.length === 0 && favoriteLists.length === 0) {
         const empty = document.createElement('p');
         empty.className = 'side-empty';
         empty.textContent = 'No stations yet. Open Admin Settings and scan Navidrome.';
         sidebar.appendChild(empty);
         return;
       }
-      const favorites = stations.filter(s => s.is_favorite).sort((a, b) => a.name.localeCompare(b.name));
       const artists = stations.filter(s => s.category === 'Artist Stations').sort((a, b) => a.name.localeCompare(b.name));
       const eras = stations.filter(s => s.category === 'Era Stations' || s.category === 'Decade Stations').sort((a, b) => eraRank(b.name) - eraRank(a.name) || a.name.localeCompare(b.name));
       const genres = stations.filter(s => s.category === 'Genre Stations').sort((a, b) => a.name.localeCompare(b.name));
       const unsorted = stations.filter(s => s.category === 'Unsorted');
-      addSideSection(sidebar, 'Favorites', favorites, true);
-      addSideSection(sidebar, 'Genre Stations', genres, false);
-      if (eras.length) addSideSection(sidebar, 'Era Stations', eras, false);
-      addSideSection(sidebar, 'Artist Stations', artists, false);
-      if (unsorted.length) addSideSection(sidebar, 'Left Out', unsorted, false);
+      addFavoriteSection(sidebar);
+      addSideSection(sidebar, 'Genre Stations', genres);
+      if (eras.length) addSideSection(sidebar, 'Era Stations', eras);
+      addSideSection(sidebar, 'Artist Stations', artists);
+      if (unsorted.length) addSideSection(sidebar, 'Left Out', unsorted);
     }
 
-    function addSideSection(sidebar, label, list, allowEmpty) {
+    function addFavoriteSection(sidebar) {
+      const title = document.createElement('div');
+      title.className = 'side-label';
+      title.textContent = 'Favorites';
+      sidebar.appendChild(title);
+      if (favoriteLists.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'side-empty';
+        empty.textContent = 'No lists yet.';
+        sidebar.appendChild(empty);
+        return;
+      }
+      favoriteLists.forEach(list => {
+        const row = document.createElement('div');
+        row.className = 'side-station' + (list.id === activeListId ? ' active' : '');
+        const img = document.createElement('img');
+        img.alt = '';
+        if (list.cover_id) img.src = 'api/cover/' + encodeURIComponent(list.cover_id);
+        img.onerror = () => { img.style.opacity = '0.25'; };
+        const name = document.createElement('span');
+        name.className = 'name';
+        name.textContent = list.name;
+        row.appendChild(img);
+        row.appendChild(name);
+        row.onclick = () => selectFavorite(list.id);
+        sidebar.appendChild(row);
+      });
+    }
+
+    function addSideSection(sidebar, label, list) {
       const title = document.createElement('div');
       title.className = 'side-label';
       title.textContent = label;
       sidebar.appendChild(title);
-      if (list.length === 0) {
-        if (allowEmpty) {
-          const empty = document.createElement('div');
-          empty.className = 'side-empty';
-          empty.textContent = 'Heart a station to keep it here.';
-          sidebar.appendChild(empty);
-        }
-        return;
-      }
+      if (list.length === 0) return;
       list.forEach(st => {
         const row = document.createElement('div');
         row.className = 'side-station' + (st.id === activeStationId ? ' active' : '');
@@ -976,17 +1085,8 @@
         const name = document.createElement('span');
         name.className = 'name';
         name.textContent = st.name;
-        const heart = document.createElement('button');
-        heart.className = 'side-heart' + (st.is_favorite ? ' faved' : '');
-        heart.title = st.is_favorite ? 'Remove favorite' : 'Favorite';
-        heart.innerHTML = svgHeart(st.is_favorite);
-        heart.onclick = (event) => {
-          event.stopPropagation();
-          toggleFavorite(st.id, !st.is_favorite);
-        };
         row.appendChild(img);
         row.appendChild(name);
-        row.appendChild(heart);
         row.onclick = () => selectStation(st.id);
         sidebar.appendChild(row);
       });
@@ -994,9 +1094,31 @@
 
     async function selectStation(stationId) {
       activeStationId = stationId;
+      activeListId = null;
+      closeFavPop();
       renderSidebar();
-      renderFavoriteButton();
       await loadStationTracks();
+    }
+
+    async function selectFavorite(listId) {
+      activeListId = listId;
+      activeStationId = null;
+      closeFavPop();
+      renderSidebar();
+      await loadFavoriteTracks();
+    }
+
+    async function loadFavoriteTracks() {
+      const detail = document.getElementById('detail');
+      detail.innerHTML = '';
+      if (!activeListId) {
+        renderDetail();
+        return;
+      }
+      const res = await fetch('api/favorites/' + encodeURIComponent(activeListId) + '/tracks', { headers: apiHeaders() });
+      stationTracks = res.ok ? await res.json() : [];
+      stationReasons = {};
+      renderDetail();
     }
 
     async function loadStationTracks() {
@@ -1084,7 +1206,22 @@
         num.textContent = String(i + 1);
         const title = document.createElement('div');
         title.className = 't-title';
-        title.textContent = track.title;
+        const heart = document.createElement('button');
+        const inThisList = !!activeListId;
+        const faved = inThisList || favoriteTrackIds.has(track.id);
+        heart.className = 'song-heart' + (faved ? ' faved' : '');
+        heart.title = inThisList ? 'Remove from this list' : 'Add to a favorites list';
+        heart.innerHTML = svgHeart(faved);
+        heart.onclick = (event) => {
+          event.stopPropagation();
+          if (activeListId) removeFromOpenList(track);
+          else openFavPop(track, heart);
+        };
+        const titleText = document.createElement('span');
+        titleText.className = 't-title-text';
+        titleText.textContent = track.title;
+        title.appendChild(heart);
+        title.appendChild(titleText);
         if (track.is_fringe) {
           const pill = document.createElement('span');
           pill.className = 'fringe-pill';
@@ -1117,28 +1254,179 @@
       });
     }
 
-    async function toggleFavorite(stationId, makeFav) {
-      await fetch('api/stations/' + encodeURIComponent(stationId) + '/favorite', {
+    function closeFavPop() {
+      favCreating = false;
+      favEditingId = null;
+      favTrack = null;
+      document.getElementById('favPop').classList.add('hidden');
+    }
+
+    function positionFavPop(anchor) {
+      const pop = document.getElementById('favPop');
+      const rect = anchor.getBoundingClientRect();
+      const width = 340;
+      let left = rect.left;
+      if (left + width > window.innerWidth - 12) left = window.innerWidth - width - 12;
+      if (left < 12) left = 12;
+      let top = rect.bottom + 8;
+      pop.style.left = left + 'px';
+      pop.style.top = top + 'px';
+      pop.classList.remove('hidden');
+      const box = pop.getBoundingClientRect();
+      if (box.bottom > window.innerHeight - 12) {
+        top = Math.max(12, rect.top - box.height - 8);
+        pop.style.top = top + 'px';
+      }
+    }
+
+    function openFavPop(track, anchor) {
+      favTrack = track;
+      favCreating = false;
+      favEditingId = null;
+      renderFavPop();
+      positionFavPop(anchor);
+    }
+
+    function renderFavPop() {
+      const pop = document.getElementById('favPop');
+      pop.innerHTML = '';
+      const head = document.createElement('div');
+      head.className = 'fav-pop-head';
+      const create = document.createElement('button');
+      create.className = 'fav-word';
+      create.textContent = 'Create New';
+      create.onclick = (event) => {
+        event.stopPropagation();
+        favCreating = true;
+        favEditingId = null;
+        renderFavPop();
+        const input = pop.querySelector('input');
+        if (input) input.focus();
+      };
+      head.appendChild(create);
+      pop.appendChild(head);
+
+      if (favCreating) pop.appendChild(favNameRow(null));
+      favoriteLists.forEach(list => {
+        if (favEditingId === list.id) pop.appendChild(favNameRow(list));
+        else pop.appendChild(favListRow(list));
+      });
+      if (!favCreating && favoriteLists.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'side-empty';
+        empty.textContent = 'No lists yet.';
+        pop.appendChild(empty);
+      }
+    }
+
+    function favNameRow(list) {
+      const row = document.createElement('div');
+      row.className = 'fav-row';
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.maxLength = 80;
+      input.placeholder = 'List name';
+      input.value = list ? list.name : '';
+      const save = document.createElement('button');
+      save.className = 'fav-word';
+      save.textContent = 'Save';
+      const commit = async (event) => {
+        event.stopPropagation();
+        const name = input.value.trim();
+        if (!name) return;
+        const url = list
+          ? 'api/favorites/' + encodeURIComponent(list.id) + '/rename'
+          : 'api/favorites';
+        await fetch(url, {
+          method: 'POST',
+          headers: apiHeaders(),
+          body: JSON.stringify({ name })
+        });
+        favCreating = false;
+        favEditingId = null;
+        await loadFavorites();
+        renderSidebar();
+        renderFavPop();
+      };
+      save.onclick = commit;
+      input.onkeydown = (event) => {
+        if (event.key === 'Enter') commit(event);
+      };
+      input.onclick = (event) => event.stopPropagation();
+      row.appendChild(input);
+      row.appendChild(save);
+      return row;
+    }
+
+    function favListRow(list) {
+      const row = document.createElement('div');
+      row.className = 'fav-row';
+      const name = document.createElement('span');
+      name.className = 'fav-name';
+      name.textContent = list.name;
+      const pencil = document.createElement('button');
+      pencil.className = 'fav-pencil';
+      pencil.title = 'Rename';
+      pencil.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z"/></svg>';
+      pencil.onclick = (event) => {
+        event.stopPropagation();
+        favEditingId = list.id;
+        favCreating = false;
+        renderFavPop();
+        const input = document.getElementById('favPop').querySelector('input');
+        if (input) input.focus();
+      };
+      const add = document.createElement('button');
+      add.className = 'fav-word fav-add';
+      add.innerHTML = '+ Add';
+      add.onclick = (event) => {
+        event.stopPropagation();
+        addTrackToList(list.id);
+      };
+      row.appendChild(name);
+      row.appendChild(pencil);
+      row.appendChild(add);
+      return row;
+    }
+
+    async function addTrackToList(listId) {
+      if (!favTrack) return;
+      await fetch('api/favorites/' + encodeURIComponent(listId) + '/tracks', {
         method: 'POST',
         headers: apiHeaders(),
-        body: JSON.stringify({ favorite: makeFav })
+        body: JSON.stringify({ track_id: favTrack.id })
       });
-      await loadStations();
-      if (activeStationId === stationId) renderDetail();
+      closeFavPop();
+      await loadFavorites();
+      renderSidebar();
+      renderDetail();
     }
 
-    function toggleActiveFavorite() {
-      const st = activeStation();
-      if (!st) return;
-      toggleFavorite(st.id, !st.is_favorite);
+    async function removeFromOpenList(track) {
+      if (!activeListId) return;
+      await fetch('api/favorites/' + encodeURIComponent(activeListId) + '/tracks/' + encodeURIComponent(track.id), {
+        method: 'DELETE',
+        headers: apiHeaders()
+      });
+      stationTracks = stationTracks.filter(item => item.id !== track.id);
+      queue = queue.filter(item => item.id !== track.id);
+      await loadFavorites();
+      renderSidebar();
+      renderDetail();
     }
 
-    function renderFavoriteButton() {
-      const st = activeStation();
-      const btn = document.getElementById('favBtn');
-      btn.innerHTML = svgHeart(!!(st && st.is_favorite));
-      btn.classList.toggle('faved', !!(st && st.is_favorite));
-    }
+    document.addEventListener('click', (event) => {
+      const pop = document.getElementById('favPop');
+      if (!pop || pop.classList.contains('hidden')) return;
+      if (pop.contains(event.target) || event.target.closest('.song-heart')) return;
+      closeFavPop();
+    });
+
+    async function toggleFavorite() {}
+
+    function toggleActiveFavorite() {}
+
+    function renderFavoriteButton() {}
 
     function syncPlayIcon() {
       const playing = !audio.paused && !audio.ended && !!current;
@@ -1403,7 +1691,7 @@
     }
 
     async function startStationPlayback(forceShuffle) {
-      if (!activeStationId || !stationTracks.length) return;
+      if ((!activeStationId && !activeListId) || !stationTracks.length) return;
       if (forceShuffle) shuffleOn = true;
       syncShuffleIcon();
       history = [];
@@ -1413,7 +1701,7 @@
     }
 
     async function playSong(track) {
-      if (!activeStationId) return;
+      if (!activeStationId && !activeListId) return;
       queue = upcomingAfter(track);
       beginTrack(track, false);
     }
