@@ -1,5 +1,5 @@
 use axum::{
-    body::Body,
+    body::{Body, Bytes},
     extract::{ConnectInfo, Path, Query, State},
     http::{header::SET_COOKIE, HeaderMap, HeaderValue, StatusCode},
     response::{Html, IntoResponse, Response},
@@ -64,6 +64,8 @@ struct Station {
     core_count: usize,
     fringe_count: usize,
     cover_id: String,
+    cover_ids: Vec<String>,
+    custom_icon: bool,
     is_favorite: bool,
 }
 
@@ -519,6 +521,10 @@ fn init_db(path: &str) -> Connection {
             track_id TEXT NOT NULL,
             PRIMARY KEY (list_id, track_id)
         );
+        CREATE TABLE IF NOT EXISTS custom_icons (
+            id TEXT PRIMARY KEY,
+            png BLOB NOT NULL
+        );
         ",
     )
     .expect("Failed to initialize database schema");
@@ -910,28 +916,85 @@ async fn api_stations(
         .prepare("SELECT id, name, category, description, core_tracks_json, fringe_tracks_json, cover_id, is_favorite FROM stations ORDER BY is_favorite DESC, category ASC, name ASC")
         .unwrap();
 
-    let list = stmt
+    let rows: Vec<(String, String, String, String, Vec<String>, Vec<String>, String, bool)> = stmt
         .query_map([], |row| {
             let core_raw: String = row.get(4)?;
             let fringe_raw: String = row.get(5)?;
             let core: Vec<String> = serde_json::from_str(&core_raw).unwrap_or_default();
             let fringe: Vec<String> = serde_json::from_str(&fringe_raw).unwrap_or_default();
-            Ok(Station {
-                id: row.get(0)?,
-                name: row.get(1)?,
-                category: row.get(2)?,
-                description: row.get(3)?,
-                core_count: core.len(),
-                fringe_count: fringe.len(),
-                cover_id: row.get(6)?,
-                is_favorite: row.get::<_, i64>(7)? == 1,
-            })
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                core,
+                fringe,
+                row.get(6)?,
+                row.get::<_, i64>(7)? == 1,
+            ))
         })
         .unwrap()
         .filter_map(Result::ok)
         .collect();
+    drop(stmt);
+
+    let list = rows
+        .into_iter()
+        .map(|(id, name, category, description, core, fringe, cover_id, is_favorite)| {
+            let core_count = core.len();
+            let fringe_count = fringe.len();
+            let mut track_ids = core;
+            track_ids.extend(fringe);
+            let cover_ids = collage_covers(&conn, &track_ids);
+            let custom_icon = has_custom_icon(&conn, &id);
+            Station {
+                id,
+                name,
+                category,
+                description,
+                core_count,
+                fringe_count,
+                cover_id: if cover_ids.is_empty() { cover_id } else { cover_ids[0].clone() },
+                cover_ids,
+                custom_icon,
+                is_favorite,
+            }
+        })
+        .collect();
 
     Ok(Json(list))
+}
+
+fn collage_covers(conn: &Connection, track_ids: &[String]) -> Vec<String> {
+    let mut covers = Vec::new();
+    let mut seen = HashSet::new();
+    for id in track_ids {
+        if covers.len() >= 6 {
+            break;
+        }
+        let cover: String = match conn.query_row(
+            "SELECT cover_id FROM tracks WHERE id = ?1",
+            params![id],
+            |row| row.get(0),
+        ) {
+            Ok(value) => value,
+            Err(_) => continue,
+        };
+        if cover.is_empty() || !seen.insert(cover.clone()) {
+            continue;
+        }
+        covers.push(cover);
+    }
+    covers
+}
+
+fn has_custom_icon(conn: &Connection, id: &str) -> bool {
+    conn.query_row(
+        "SELECT 1 FROM custom_icons WHERE id = ?1",
+        params![id],
+        |_| Ok(true),
+    )
+    .unwrap_or(false)
 }
 
 async fn api_toggle_favorite(
@@ -964,10 +1027,13 @@ async fn api_favorites(
     let mut stmt = conn
         .prepare("SELECT id, name FROM favorite_lists ORDER BY name COLLATE NOCASE")
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let rows = stmt
+    let rows: Vec<(String, String)> = stmt
         .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    for (id, name) in rows.filter_map(Result::ok) {
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .filter_map(Result::ok)
+        .collect();
+    drop(stmt);
+    for (id, name) in rows {
         let count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM favorite_tracks WHERE list_id = ?1",
@@ -975,21 +1041,28 @@ async fn api_favorites(
                 |row| row.get(0),
             )
             .unwrap_or(0);
-        let cover_id: String = conn
-            .query_row(
-                "SELECT t.cover_id FROM favorite_tracks f
-                 JOIN tracks t ON t.id = f.track_id
-                 WHERE f.list_id = ?1 AND t.cover_id != ''
-                 LIMIT 1",
-                params![id],
-                |row| row.get(0),
-            )
-            .unwrap_or_default();
+        let cover_ids: Vec<String> = match conn.prepare(
+            "SELECT t.cover_id FROM favorite_tracks f
+             JOIN tracks t ON t.id = f.track_id
+             WHERE f.list_id = ?1 AND t.cover_id != ''
+             GROUP BY t.cover_id
+             ORDER BY MIN(f.rowid)
+             LIMIT 6",
+        ) {
+            Ok(mut cover_stmt) => cover_stmt
+                .query_map(params![id], |row| row.get(0))
+                .map(|rows| rows.filter_map(Result::ok).collect())
+                .unwrap_or_default(),
+            Err(_) => Vec::new(),
+        };
+        let custom_icon = has_custom_icon(&conn, &id);
         lists.push(serde_json::json!({
             "id": id,
             "name": name,
             "count": count,
-            "cover_id": cover_id,
+            "cover_id": cover_ids.first().cloned().unwrap_or_default(),
+            "cover_ids": cover_ids,
+            "custom_icon": custom_icon,
         }));
     }
     let mut ids_stmt = conn
@@ -1404,6 +1477,76 @@ async fn proxy_stream(
 
     let body = Body::from_stream(upstream.bytes_stream());
     resp_builder.body(body).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn api_icon_get(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, StatusCode> {
+    if !is_authenticated(&state, &headers) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let conn = state.db.lock().unwrap();
+    let png: Vec<u8> = conn
+        .query_row(
+            "SELECT png FROM custom_icons WHERE id = ?1",
+            params![id],
+            |row| row.get(0),
+        )
+        .map_err(|_| StatusCode::NOT_FOUND)?;
+    Response::builder()
+        .header("content-type", "image/png")
+        .header("cache-control", "no-cache")
+        .body(Body::from(png))
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn api_icon_save(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    if !is_authenticated(&state, &headers) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    if body.len() < 8 || body.len() > 2_000_000 || &body[..8] != b"\x89PNG\r\n\x1a\n" {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let conn = state.db.lock().unwrap();
+    let known: i64 = conn
+        .query_row(
+            "SELECT
+                (SELECT COUNT(*) FROM stations WHERE id = ?1) +
+                (SELECT COUNT(*) FROM favorite_lists WHERE id = ?1)",
+            params![id],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
+    if known == 0 {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    conn.execute(
+        "INSERT OR REPLACE INTO custom_icons (id, png) VALUES (?1, ?2)",
+        params![id, body.as_ref()],
+    )
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(serde_json::json!({ "status": "ok" })))
+}
+
+async fn api_icon_delete(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    if !is_authenticated(&state, &headers) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let conn = state.db.lock().unwrap();
+    conn.execute("DELETE FROM custom_icons WHERE id = ?1", params![id])
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(serde_json::json!({ "status": "ok" })))
 }
 
 async fn proxy_cover(
@@ -2463,7 +2606,8 @@ fn build_router(state: AppState) -> Router {
         .route("/api/stations/:id/reasons", get(api_station_reasons))
         .route("/api/stations/:id/queue", get(api_station_queue))
         .route("/api/stream/:id", get(proxy_stream))
-        .route("/api/cover/:id", get(proxy_cover));
+        .route("/api/cover/:id", get(proxy_cover))
+        .route("/api/icons/:id", get(api_icon_get).post(api_icon_save).delete(api_icon_delete));
 
     if state.is_admin_port {
         r = r
@@ -2495,7 +2639,7 @@ async fn main() {
     let logins = Arc::new(Mutex::new(HashMap::new()));
     let http = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
-        .user_agent("NaviRadio/0.2.51 (https://github.com/BrunoNayrb/brunos-haos-apps)")
+        .user_agent("NaviRadio/0.2.52 (https://github.com/BrunoNayrb/brunos-haos-apps)")
         .build()
         .unwrap();
 
@@ -2542,7 +2686,7 @@ async fn main() {
     let admin_listener = tokio::net::TcpListener::bind(admin_addr).await.unwrap();
     let public_listener = tokio::net::TcpListener::bind(public_addr).await.unwrap();
     log_ha(&format!(
-        "version 0.2.51 listening admin={ingress_port} public={public_port}"
+        "version 0.2.52 listening admin={ingress_port} public={public_port}"
     ));
 
     tokio::select! {

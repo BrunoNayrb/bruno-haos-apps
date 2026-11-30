@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.52
+
+- Add, Create New, and Save are outline buttons. They fill in on hover and press down when clicked.
+- Until you set one, a station or favorites list icon is a collage of up to six album covers. The pencil on the open icon uploads a picture you can drag, zoom, fill, or fit. A saved icon stays put when songs are added or the library is scanned again.
+
 ## 0.2.51
 
 - Favorites are song lists. The heart next to a title adds that song to a named list. Opening a list plays it like a station, and the filled heart there removes the song.
