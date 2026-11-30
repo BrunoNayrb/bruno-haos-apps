@@ -155,6 +155,10 @@
       flex-shrink: 0;
     }
     button.song-heart:hover, button.song-heart.faved { color: #fb7185; }
+    button.song-heart:hover, button.song-heart:active { background: transparent; }
+    button.song-heart[hidden] { display: none; }
+    button.song-heart.lg { width: 28px; height: 28px; }
+    button.song-heart.lg svg { width: 24px; height: 24px; }
     .t-title-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
     .fav-pop {
       position: fixed;
@@ -385,10 +389,25 @@
     .now-playing img[src]:not([src=""]):hover { outline: 2px solid var(--accent); outline-offset: 2px; }
     .now-playing img:not([src]), .now-playing img[src=""] { display: none; }
     .track-meta { min-width: 0; overflow: hidden; }
-    .track-meta h4 { font-size: 0.92rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .track-meta h4 {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.92rem;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    #npTitle, #nowTitle {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
     .track-meta span { font-size: 0.8rem; color: var(--muted); }
     .fringe-pill {
       display: inline-block;
+      flex-shrink: 0;
       font-size: 0.68rem;
       padding: 1px 6px;
       border-radius: 4px;
@@ -573,7 +592,15 @@
     }
     .now-screen.open .now-controls { opacity: 1; transform: none; }
     .now-copy { text-align: center; max-width: min(640px, 100%); }
-    .now-copy h2 { font-size: 1.55rem; line-height: 1.2; }
+    .now-copy h2 {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      max-width: 100%;
+      font-size: 1.55rem;
+      line-height: 1.2;
+    }
     .now-copy p { color: var(--muted); margin-top: 6px; }
     .now-progress {
       width: min(420px, 100%);
@@ -805,7 +832,7 @@
     <div class="now-playing">
       <img id="npCover" alt="" />
       <div class="track-meta">
-        <h4><span id="npTitle">Nothing playing</span> <span id="npFringe" class="fringe-pill hidden">Fringe</span></h4>
+        <h4><span id="npTitle">Nothing playing</span> <button type="button" id="npHeart" class="song-heart" title="Add to a favorites list" hidden></button> <span id="npFringe" class="fringe-pill hidden">Fringe</span></h4>
         <span id="npArtist"></span>
       </div>
     </div>
@@ -839,7 +866,7 @@
     <img id="nowArt" class="now-art" alt="" />
     <div class="now-controls">
       <div class="now-copy">
-        <h2 id="nowTitle"></h2>
+        <h2><span id="nowTitle"></span> <button type="button" id="nowHeart" class="song-heart lg" title="Add to a favorites list" hidden></button></h2>
         <p id="nowArtist"></p>
       </div>
       <div class="now-progress" id="nowProgress"><span id="nowProgressFill"></span></div>
@@ -921,6 +948,8 @@
     document.getElementById('muteBtn').innerHTML = svgVol;
     document.getElementById('queueBtn').innerHTML = svgList;
     document.getElementById('playPauseBtn').innerHTML = svgPlay;
+    document.getElementById('npHeart').onclick = onPlayerHeart;
+    document.getElementById('nowHeart').onclick = onPlayerHeart;
     document.getElementById('prevBtn').onclick = playPrevious;
     document.getElementById('stopBtn').onclick = stopPlayback;
     document.getElementById('nextBtn').onclick = () => playNext();
@@ -1263,6 +1292,7 @@
     }
 
     function renderDetail() {
+      syncPlayerHearts();
       const detail = document.getElementById('detail');
       const st = activeStation();
       if (!st) {
@@ -1530,6 +1560,7 @@
       await loadFavorites();
       renderSidebar();
       renderDetail();
+      syncPlayerHearts();
     }
 
     async function removeFromOpenList(track) {
@@ -1543,6 +1574,33 @@
       await loadFavorites();
       renderSidebar();
       renderDetail();
+      syncPlayerHearts();
+    }
+
+    function playingFromOpenList() {
+      return !!(activeListId && current && stationTracks.some(track => track.id === current.id));
+    }
+
+    function syncPlayerHearts() {
+      const inThisList = playingFromOpenList();
+      const faved = !!(current && (inThisList || favoriteTrackIds.has(current.id)));
+      [document.getElementById('npHeart'), document.getElementById('nowHeart')].forEach(button => {
+        if (!current) {
+          button.hidden = true;
+          return;
+        }
+        button.hidden = false;
+        button.classList.toggle('faved', faved);
+        button.title = inThisList ? 'Remove from this list' : 'Add to a favorites list';
+        button.innerHTML = svgHeart(faved);
+      });
+    }
+
+    function onPlayerHeart(event) {
+      event.stopPropagation();
+      if (!current) return;
+      if (playingFromOpenList()) removeFromOpenList(current);
+      else openFavPop(current, event.currentTarget);
     }
 
     function iconFrame() { return 280; }
@@ -1899,6 +1957,7 @@
     function syncNowMeta() {
       if (!current) return;
       document.getElementById('nowTitle').textContent = current.title;
+      syncPlayerHearts();
       document.getElementById('nowArtist').textContent = current.artist + ' — ' + current.album;
       const src = document.getElementById('npCover').src;
       document.getElementById('nowArt').src = src;
@@ -2037,6 +2096,7 @@
       recentArtists.push(track.artist);
       recentTracks.push(track.id);
       document.getElementById('npTitle').textContent = track.title;
+      syncPlayerHearts();
       document.getElementById('npArtist').textContent = track.artist + ' — ' + track.album;
       document.getElementById('npCover').src = 'api/cover/' + encodeURIComponent(track.id);
       document.getElementById('npFringe').classList.toggle('hidden', !track.is_fringe);
@@ -2127,6 +2187,7 @@
       document.getElementById('queueBtn').classList.remove('on');
       document.getElementById('progressFill').style.width = '0%';
       document.getElementById('npCover').removeAttribute('src');
+      syncPlayerHearts();
       highlightCurrent();
     }
 
