@@ -8,6 +8,12 @@ on:
     paths:
       - "naviradio/**"
       - ".github/workflows/naviradio.yaml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "naviradio/**"
+      - ".github/workflows/naviradio.yaml"
 
 env:
   IMAGE_NAME: haos-naviradio
@@ -41,9 +47,21 @@ jobs:
           image-name: ${{ env.IMAGE_NAME }}
           registry-prefix: ${{ env.REGISTRY_PREFIX }}
 
+  test:
+    name: NaviRadio Rust tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Run unit tests
+        run: cargo test --manifest-path naviradio/Cargo.toml
+
   build:
+    if: github.event_name != 'pull_request'
     name: Build ${{ matrix.arch }} image
-    needs: init
+    needs: [init, test]
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
