@@ -8,6 +8,12 @@ on:
     paths:
       - "naviradio/**"
       - ".github/workflows/naviradio.yaml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "naviradio/**"
+      - ".github/workflows/naviradio.yaml"
 
 env:
   IMAGE_NAME: haos-naviradio
@@ -53,6 +59,7 @@ jobs:
         run: cargo test --manifest-path naviradio/Cargo.toml
 
   build:
+    if: github.event_name != 'pull_request'
     name: Build ${{ matrix.arch }} image
     needs: [init, test]
     runs-on: ${{ matrix.os }}
