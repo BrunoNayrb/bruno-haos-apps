@@ -23,6 +23,7 @@ pub struct GenreNode {
 pub struct GenreRelationship {
     pub genre_a: String,
     pub genre_b: String,
+    pub broader_genre: Option<String>,
     pub same_track_count: usize,
     pub sonic_track_pairs: usize,
     pub sonic_weight: f64,
@@ -34,6 +35,31 @@ pub struct GenreRelationship {
 pub struct GenreDiscovery {
     pub nodes: Vec<GenreNode>,
     pub relationships: Vec<GenreRelationship>,
+    pub broader_by_child: HashMap<String, Vec<String>>,
+}
+
+impl GenreDiscovery {
+    /// Remove a dynamically inferred broad tag only when its narrower tag is
+    /// also present on this same track. Original tags remain stored separately.
+    pub fn effective_tags(&self, tags: &[String]) -> Vec<String> {
+        let present: HashSet<String> = tags.iter().map(|tag| normalize_key(tag)).collect();
+        let mut suppressed = HashSet::new();
+
+        for child in &present {
+            if let Some(parents) = self.broader_by_child.get(child) {
+                for parent in parents {
+                    if present.contains(parent) {
+                        suppressed.insert(parent.clone());
+                    }
+                }
+            }
+        }
+
+        tags.iter()
+            .filter(|tag| !suppressed.contains(&normalize_key(tag)))
+            .cloned()
+            .collect()
+    }
 }
 
 #[derive(Debug, Default, Clone)]
@@ -111,8 +137,9 @@ fn affinity(
 }
 
 fn eligible_family_link(relationship: &GenreRelationship) -> bool {
-    relationship.affinity >= FAMILY_AFFINITY_FLOOR
-        && relationship.same_track_count + relationship.sonic_track_pairs >= 2
+    relationship.broader_genre.is_some()
+        || (relationship.affinity >= FAMILY_AFFINITY_FLOOR
+            && relationship.same_track_count + relationship.sonic_track_pairs >= 2)
 }
 
 fn complete_link_families(
@@ -267,6 +294,7 @@ pub fn discover_genres(
 
     let mut relationships_by_pair: HashMap<(String, String), GenreRelationship> = HashMap::new();
     let mut relationships = Vec::new();
+    let mut broader_by_child: HashMap<String, Vec<String>> = HashMap::new();
 
     for left in 0..keys.len() {
         for right in (left + 1)..keys.len() {
@@ -286,17 +314,36 @@ pub fn discover_genres(
                 continue;
             }
 
+            let track_count_a = tracks_by_genre.get(a).map(HashSet::len).unwrap_or(0);
+            let track_count_b = tracks_by_genre.get(b).map(HashSet::len).unwrap_or(0);
+            // A tag is inferred as broader only when it appears on every track
+            // carrying the narrower tag, and on additional tracks of its own.
+            let broader_genre = if item.same_track_count == track_count_b
+                && track_count_a > track_count_b
+            {
+                broader_by_child.entry(b.clone()).or_default().push(a.clone());
+                Some(a.clone())
+            } else if item.same_track_count == track_count_a
+                && track_count_b > track_count_a
+            {
+                broader_by_child.entry(a.clone()).or_default().push(b.clone());
+                Some(b.clone())
+            } else {
+                None
+            };
+
             let relationship = GenreRelationship {
                 genre_a: a.clone(),
                 genre_b: b.clone(),
+                broader_genre,
                 same_track_count: item.same_track_count,
                 sonic_track_pairs: item.sonic_track_pairs,
                 sonic_weight: item.sonic_weight,
                 shared_artist_count,
                 affinity: affinity(
                     &item,
-                    tracks_by_genre.get(a).map(HashSet::len).unwrap_or(0),
-                    tracks_by_genre.get(b).map(HashSet::len).unwrap_or(0),
+                    track_count_a,
+                    track_count_b,
                     artists_a.len(),
                     artists_b.len(),
                     shared_artist_count,
@@ -350,9 +397,15 @@ pub fn discover_genres(
             .then(a.genre_b.cmp(&b.genre_b))
     });
 
+    for parents in broader_by_child.values_mut() {
+        parents.sort();
+        parents.dedup();
+    }
+
     GenreDiscovery {
         nodes,
         relationships,
+        broader_by_child,
     }
 }
 
@@ -399,6 +452,36 @@ mod tests {
         assert_ne!(alpha.family_key, unrelated.family_key);
         assert_eq!(result.relationships.len(), 1);
         assert_eq!(result.relationships[0].sonic_track_pairs, 2);
+    }
+
+    #[test]
+    fn broad_tags_are_inferred_from_library_coverage_and_suppressed_only_on_matching_tracks() {
+        let genres = track_tags(&[
+            ("t1", &["Rock", "Hard Rock"]),
+            ("t2", &["Rock", "Hard Rock"]),
+            ("t3", &["Rock"]),
+            ("t4", &["Rock"]),
+            ("t5", &["Rock", "Jazz Fusion"]),
+            ("t6", &["Jazz Fusion"]),
+        ]);
+        let artists = ["t1", "t2", "t3", "t4", "t5", "t6"]
+            .into_iter()
+            .map(|id| (id.to_string(), format!("artist-{id}")))
+            .collect();
+        let model = discover_genres(&genres, &artists, &HashMap::new());
+
+        assert_eq!(
+            model.effective_tags(&["Rock".to_string(), "Hard Rock".to_string()]),
+            vec!["Hard Rock".to_string()]
+        );
+        assert_eq!(
+            model.effective_tags(&["Rock".to_string()]),
+            vec!["Rock".to_string()]
+        );
+        assert_eq!(
+            model.effective_tags(&["Rock".to_string(), "Jazz Fusion".to_string()]),
+            vec!["Rock".to_string(), "Jazz Fusion".to_string()]
+        );
     }
 
     #[test]
