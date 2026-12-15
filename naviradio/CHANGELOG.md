@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.58
+
+- Decade stations are broad again. A style only gets a decade station when the library has at least 8 songs in it, and that decade also has at least 8. Classic Rock and the other rock styles still go into 70s Rock instead of their own stations.
+
 ## 0.2.57
 
 - A decade station includes every song from that decade in that broad genre. A song is no longer left out because its genre station was too small, or because that decade group had fewer than 8 songs.

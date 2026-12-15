@@ -312,6 +312,38 @@ fn best_parent(child: &str) -> Option<&'static str> {
     found.first().copied()
 }
 
+fn parent_affix(tag: &str) -> Option<&'static str> {
+    const PARENTS: &[&str] = &[
+        "rock",
+        "metal",
+        "punk",
+        "pop",
+        "electronic",
+        "alternative",
+        "indie",
+    ];
+    let mut suffix: Option<&'static str> = None;
+    let mut prefix: Option<&'static str> = None;
+    for parent in PARENTS {
+        if tag == *parent {
+            return Some(parent);
+        }
+        let as_suffix = tag.len() > parent.len()
+            && tag.ends_with(parent)
+            && tag.as_bytes().get(tag.len() - parent.len() - 1).copied() == Some(b' ');
+        let as_prefix = tag.len() > parent.len()
+            && tag.starts_with(parent)
+            && tag.as_bytes().get(parent.len()).copied() == Some(b' ');
+        if as_suffix && suffix.map(|have| parent.len() > have.len()).unwrap_or(true) {
+            suffix = Some(parent);
+        }
+        if as_prefix && prefix.map(|have| parent.len() > have.len()).unwrap_or(true) {
+            prefix = Some(parent);
+        }
+    }
+    suffix.or(prefix)
+}
+
 fn longest_affix(tag: &str, present: &HashSet<String>, prefix: bool) -> Option<String> {
     let mut best: Option<String> = None;
     for other in present {
@@ -335,16 +367,24 @@ fn longest_affix(tag: &str, present: &HashSet<String>, prefix: bool) -> Option<S
     best
 }
 
-/// Era stations use a broad genre. Indie Rock becomes Rock when Rock is the parent
-/// or the library itself uses Rock. Rap stays Rap when nothing broader is there.
 fn era_main_label(tag: &str, present: &HashSet<String>) -> String {
     let lower = normalize_genre_text(tag);
     let rolled = if let Some(parent) = best_parent(&lower) {
         parent.to_string()
+    } else if let Some(parent) = parent_affix(&lower) {
+        parent.to_string()
     } else if let Some(shorter) = longest_affix(&lower, present, false) {
-        shorter
+        if let Some(parent) = best_parent(&shorter).or_else(|| parent_affix(&shorter)) {
+            parent.to_string()
+        } else {
+            shorter
+        }
     } else if let Some(shorter) = longest_affix(&lower, present, true) {
-        shorter
+        if let Some(parent) = best_parent(&shorter).or_else(|| parent_affix(&shorter)) {
+            parent.to_string()
+        } else {
+            shorter
+        }
     } else {
         lower
     };
@@ -2312,6 +2352,7 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
         log_ha(&format!("genre station {name} songs={}", ids.len()));
     }
 
+    let era_floor = 8usize;
     let mut era_buckets: HashMap<(String, String), (String, Vec<String>, String)> = HashMap::new();
     let mut present_genres: HashSet<String> = HashSet::new();
     for tags in track_file_tags.values() {
@@ -2322,6 +2363,27 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
             }
         }
     }
+    let mut main_members: HashMap<String, HashSet<String>> = HashMap::new();
+    let mut rolled_by_track: HashMap<String, Vec<String>> = HashMap::new();
+    for track in &all_tracks {
+        let Some(tags) = track_file_tags.get(&track.0) else {
+            continue;
+        };
+        let mut seen = HashSet::new();
+        for tag in tags {
+            let main = era_main_label(tag, &present_genres);
+            if seen.insert(main.clone()) {
+                main_members.entry(main.clone()).or_default().insert(track.0.clone());
+                rolled_by_track.entry(track.0.clone()).or_default().push(main);
+            }
+        }
+    }
+    let allowed: HashSet<String> = main_members
+        .iter()
+        .filter(|(_, ids)| ids.len() >= era_floor)
+        .map(|(name, _)| name.clone())
+        .collect();
+    log_ha(&format!("era families {}", allowed.len()));
     for track in &all_tracks {
         let Some(year) = track_years.get(&track.0).copied() else {
             continue;
@@ -2329,20 +2391,28 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
         let Some(decade) = decade_label(year) else {
             continue;
         };
-        let Some(tags) = track_file_tags.get(&track.0) else {
+        let Some(mains) = rolled_by_track.get(&track.0) else {
             continue;
         };
-        if tags.is_empty() {
-            continue;
-        }
         let mut seen_main = HashSet::new();
-        for tag in tags {
-            let main = era_main_label(tag, &present_genres);
-            if !seen_main.insert(main.clone()) {
+        for main in mains {
+            let chosen = if allowed.contains(main) {
+                main.clone()
+            } else if let Some(parent) = parent_affix(&normalize_genre_text(main)) {
+                let label = title_tag(parent);
+                if allowed.contains(&label) {
+                    label
+                } else {
+                    continue;
+                }
+            } else {
+                continue;
+            };
+            if !seen_main.insert(chosen.clone()) {
                 continue;
             }
             let entry = era_buckets
-                .entry((decade.to_string(), main))
+                .entry((decade.to_string(), chosen))
                 .or_insert_with(|| (decade.to_string(), Vec::new(), track.8.clone()));
             if !entry.1.iter().any(|id| id == &track.0) {
                 entry.1.push(track.0.clone());
@@ -2364,6 +2434,13 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
         let mut slices = by_family.remove(&family).unwrap_or_default();
         slices.sort_by_key(|slice| slice.0);
         for (_year, decade, ids, cover) in slices {
+            if ids.len() < era_floor {
+                log_ha(&format!(
+                    "era skipped {decade} {family} ({} songs)",
+                    ids.len()
+                ));
+                continue;
+            }
             let label = format!("{decade} {family}");
             let station_id = format!("era-{decade}-{}", family_slug(&family));
             let is_fav = if existing_favorites.contains(&station_id) { 1 } else { 0 };
@@ -2720,7 +2797,7 @@ async fn main() {
     let logins = Arc::new(Mutex::new(HashMap::new()));
     let http = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
-        .user_agent("NaviRadio/0.2.57 (https://github.com/BrunoNayrb/brunos-haos-apps)")
+        .user_agent("NaviRadio/0.2.58 (https://github.com/BrunoNayrb/brunos-haos-apps)")
         .build()
         .unwrap();
 
@@ -2767,7 +2844,7 @@ async fn main() {
     let admin_listener = tokio::net::TcpListener::bind(admin_addr).await.unwrap();
     let public_listener = tokio::net::TcpListener::bind(public_addr).await.unwrap();
     log_ha(&format!(
-        "version 0.2.57 listening admin={ingress_port} public={public_port}"
+        "version 0.2.58 listening admin={ingress_port} public={public_port}"
     ));
 
     tokio::select! {

@@ -1,6 +1,6 @@
 name: "NaviRadio"
 description: "Standalone auto-generated endless radio stations powered by Navidrome"
-version: "0.2.57"
+version: "0.2.58"
 slug: "naviradio"
 init: false
 arch:
