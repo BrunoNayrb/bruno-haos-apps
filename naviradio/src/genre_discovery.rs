@@ -318,12 +318,14 @@ pub fn discover_genres(
             let track_count_b = tracks_by_genre.get(b).map(HashSet::len).unwrap_or(0);
             // A tag is inferred as broader only when it appears on every track
             // carrying the narrower tag, and on additional tracks of its own.
-            let broader_genre = if item.same_track_count == track_count_b
+            let broader_genre = if track_count_b >= 2
+                && item.same_track_count == track_count_b
                 && track_count_a > track_count_b
             {
                 broader_by_child.entry(b.clone()).or_default().push(a.clone());
                 Some(a.clone())
-            } else if item.same_track_count == track_count_a
+            } else if track_count_a >= 2
+                && item.same_track_count == track_count_a
                 && track_count_b > track_count_a
             {
                 broader_by_child.entry(a.clone()).or_default().push(b.clone());
