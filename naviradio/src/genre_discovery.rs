@@ -66,6 +66,11 @@ fn normalize_key(raw: &str) -> String {
     out.trim().to_string()
 }
 
+/// Canonical lookup key for a discovered genre label.
+pub fn genre_key(raw: &str) -> String {
+    normalize_key(raw)
+}
+
 fn display_name(key: &str) -> String {
     key.split_whitespace()
         .map(|word| {
