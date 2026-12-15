@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0
+
+- Replace the hardcoded genre parent/child list with a library-discovered relationship graph.
+- Discover styles from the tags actually present in Navidrome, then score relationships using same-track tagging, Navidrome sonic-neighbour matches, and artist overlap.
+- Infer broad tags only when their track coverage strictly contains a narrower tag's complete track set. A broad tag is suppressed only when that narrower tag is also present on the same track.
+- Group decade stations using conservative complete-link genre families, preventing a single weak relationship from chaining unrelated styles together.
+- Persist raw track genre metadata, normalized track genres, discovered genre nodes, and relationship evidence in SQLite.
+- Add the admin diagnostic endpoint `/api/admin/genre-model` and automated tests for dynamic discovery, broad-tag inference, and protection against bridge-style over-clustering.
+
+# Changelog
+
 ## 0.2.59
 
 - Decade stations now use only the explicit genre hierarchy; fuzzy prefix/suffix matching is removed.
