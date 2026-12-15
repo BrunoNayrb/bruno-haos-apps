@@ -465,6 +465,7 @@ fn init_db(path: &str) -> Connection {
             sonic_weight REAL NOT NULL,
             shared_artist_count INTEGER NOT NULL,
             affinity REAL NOT NULL,
+            broader_genre TEXT,
             PRIMARY KEY (genre_a, genre_b)
         );
         CREATE TABLE IF NOT EXISTS similar_artists (
@@ -2107,8 +2108,8 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
         let Some(tags) = track_file_tags.get(id) else {
             continue;
         };
-        for tag in tags {
-            by_tag.entry(genre_key(tag)).or_default().push(id.clone());
+        for tag in genre_model.effective_tags(tags) {
+            by_tag.entry(genre_key(&tag)).or_default().push(id.clone());
         }
     }
     let mut pending: Vec<(String, Vec<String>)> = by_tag.into_iter().collect();
@@ -2265,8 +2266,8 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
         conn.execute(
             "INSERT INTO genre_relationships
              (genre_a, genre_b, same_track_count, sonic_track_pairs, sonic_weight,
-              shared_artist_count, affinity)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+              shared_artist_count, affinity, broader_genre)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 relation.genre_a,
                 relation.genre_b,
@@ -2274,7 +2275,8 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
                 relation.sonic_track_pairs,
                 relation.sonic_weight,
                 relation.shared_artist_count,
-                relation.affinity
+                relation.affinity,
+                relation.broader_genre
             ],
         )
         .map_err(|e| format!(
@@ -2729,7 +2731,7 @@ async fn admin_genre_model(
         let mut stmt = conn
             .prepare(
                 "SELECT genre_a, genre_b, same_track_count, sonic_track_pairs,
-                        sonic_weight, shared_artist_count, affinity
+                        sonic_weight, shared_artist_count, affinity, broader_genre
                  FROM genre_relationships ORDER BY affinity DESC, genre_a, genre_b LIMIT 1000",
             )
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
@@ -2742,6 +2744,7 @@ async fn admin_genre_model(
                 "sonic_weight": row.get::<_, f64>(4)?,
                 "shared_artist_count": row.get::<_, usize>(5)?,
                 "affinity": row.get::<_, f64>(6)?,
+                "broader_genre": row.get::<_, Option<String>>(7)?,
             }))
         })
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
