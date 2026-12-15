@@ -2783,14 +2783,16 @@ fn build_router(state: AppState) -> Router {
         .route("/api/stations/:id/queue", get(api_station_queue))
         .route("/api/stream/:id", get(proxy_stream))
         .route("/api/cover/:id", get(proxy_cover))
-        .route("/api/icons/:id", get(api_icon_get).post(api_icon_save).delete(api_icon_delete));
+        .route("/api/icons/:id", get(api_icon_get).post(api_icon_save).delete(api_icon_delete))
+        // Read-only diagnostic data is also available through the public listener,
+        // so users accessing NaviRadio via the HA panel/reverse proxy can inspect it.
+        .route("/api/admin/genre-model", get(admin_genre_model));
 
     if state.is_admin_port {
         r = r
             .route("/api/admin/config", get(admin_get_config).post(admin_save_config))
             .route("/api/admin/rescan", post(admin_rescan))
             .route("/api/admin/scan-status", get(admin_scan_status))
-            .route("/api/admin/genre-model", get(admin_genre_model))
             .route("/api/admin/users", post(admin_add_user))
             .route("/api/admin/users/:username", delete(admin_del_user));
     }
