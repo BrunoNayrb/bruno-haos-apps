@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.57
+
+- A decade station includes every song from that decade in that broad genre. A song is no longer left out because its genre station was too small, or because that decade group had fewer than 8 songs.
+
 ## 0.2.56
 
 - Decade stations use a broad genre. 70s Rock includes Hard Rock, Indie Rock, Grunge, and other rock styles from that decade. There is no 90s Indie Rock station. A genre with nothing broader behind it, such as Rap, stays its own decade station.

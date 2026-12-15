@@ -2189,7 +2189,6 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
     let mut pending: Vec<(String, Vec<String>)> = by_tag.into_iter().collect();
     pending.sort_by(|left, right| right.1.len().cmp(&left.1.len()).then(left.0.cmp(&right.0)));
 
-    let mut family_of: HashMap<String, Vec<String>> = HashMap::new();
     let mut sound_stations: Vec<(String, String, Vec<String>)> = Vec::new();
     let mut used_station_ids: HashSet<String> = HashSet::new();
     let mut placed_ids: HashSet<String> = HashSet::new();
@@ -2217,7 +2216,6 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
         }
         used_station_ids.insert(station_id.clone());
         for id in &ids {
-            family_of.entry(id.clone()).or_default().push(name.clone());
             placed_ids.insert(id.clone());
             if let Some(tags) = track_file_tags.get(id) {
                 if !tags.is_empty() {
@@ -2331,11 +2329,18 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
         let Some(decade) = decade_label(year) else {
             continue;
         };
-        let Some(families) = family_of.get(&track.0) else {
+        let Some(tags) = track_file_tags.get(&track.0) else {
             continue;
         };
-        for family in families {
-            let main = era_main_label(family, &present_genres);
+        if tags.is_empty() {
+            continue;
+        }
+        let mut seen_main = HashSet::new();
+        for tag in tags {
+            let main = era_main_label(tag, &present_genres);
+            if !seen_main.insert(main.clone()) {
+                continue;
+            }
             let entry = era_buckets
                 .entry((decade.to_string(), main))
                 .or_insert_with(|| (decade.to_string(), Vec::new(), track.8.clone()));
@@ -2359,16 +2364,6 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
         let mut slices = by_family.remove(&family).unwrap_or_default();
         slices.sort_by_key(|slice| slice.0);
         for (_year, decade, ids, cover) in slices {
-            // A decade needs fewer songs than a whole genre station.
-            // The genre minimum was dropping most decades, which is why the era list was short.
-            let era_floor = 8usize.min(cfg.min_station_tracks.max(1));
-            if ids.len() < era_floor {
-                log_ha(&format!(
-                    "era skipped {decade} {family} ({} songs)",
-                    ids.len()
-                ));
-                continue;
-            }
             let label = format!("{decade} {family}");
             let station_id = format!("era-{decade}-{}", family_slug(&family));
             let is_fav = if existing_favorites.contains(&station_id) { 1 } else { 0 };
@@ -2725,7 +2720,7 @@ async fn main() {
     let logins = Arc::new(Mutex::new(HashMap::new()));
     let http = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
-        .user_agent("NaviRadio/0.2.56 (https://github.com/BrunoNayrb/brunos-haos-apps)")
+        .user_agent("NaviRadio/0.2.57 (https://github.com/BrunoNayrb/brunos-haos-apps)")
         .build()
         .unwrap();
 
@@ -2772,7 +2767,7 @@ async fn main() {
     let admin_listener = tokio::net::TcpListener::bind(admin_addr).await.unwrap();
     let public_listener = tokio::net::TcpListener::bind(public_addr).await.unwrap();
     log_ha(&format!(
-        "version 0.2.56 listening admin={ingress_port} public={public_port}"
+        "version 0.2.57 listening admin={ingress_port} public={public_port}"
     ));
 
     tokio::select! {
