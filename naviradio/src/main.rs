@@ -1,3 +1,6 @@
+mod genre_discovery;
+use genre_discovery::{discover_genres, genre_key};
+
 use axum::{
     body::{Body, Bytes},
     extract::{ConnectInfo, Path, Query, State},
@@ -245,96 +248,7 @@ fn usable_label_tag(raw: &str) -> Option<String> {
 
 fn canonical_genre(raw: &str) -> Option<String> {
     let cleaned = clean_tag(raw)?;
-    let normalized = match cleaned.as_str() {
-        "hiphop" => "hip hop",
-        "numetal" => "nu metal",
-        "alt rock" => "alternative rock",
-        "alt metal" => "alternative metal",
-        "synthpop" => "synth pop",
-        other => other,
-    };
-    usable_label_tag(normalized)
-}
-
-fn genre_children(parent: &str) -> &'static [&'static str] {
-    match parent {
-        "rock" => &[
-            "hard rock",
-            "glam rock",
-            "classic rock",
-            "soft rock",
-            "grunge",
-            "britpop",
-            "shoegaze",
-            "alternative rock",
-            "indie rock",
-        ],
-        "metal" => &["nu metal", "death metal", "black metal", "power metal"],
-        "punk" => &["pop punk", "skate punk", "hardcore punk"],
-        "pop" => &["indie pop", "synth pop", "electropop", "dream pop"],
-        "electronic" => &["house", "techno", "trance"],
-        "alternative" => &["alternative rock", "indie rock", "indie pop"],
-        "indie" => &["indie rock", "indie pop", "indie folk"],
-        _ => &[],
-    }
-}
-
-fn is_parent_of(parent: &str, child: &str) -> bool {
-    genre_children(parent).contains(&child)
-}
-
-fn best_parent(child: &str) -> Option<&'static str> {
-    const PARENTS: &[&str] = &[
-        "rock",
-        "metal",
-        "punk",
-        "pop",
-        "electronic",
-        "alternative",
-        "indie",
-    ];
-    let mut found: Vec<&'static str> = PARENTS
-        .iter()
-        .copied()
-        .filter(|parent| is_parent_of(parent, child))
-        .collect();
-    if found.is_empty() {
-        return None;
-    }
-    let tail = child.rsplit(' ').next().unwrap_or(child);
-    if let Some(hit) = found.iter().copied().find(|parent| *parent == tail) {
-        return Some(hit);
-    }
-    found.sort_by(|left, right| {
-        genre_children(right)
-            .len()
-            .cmp(&genre_children(left).len())
-            .then(left.cmp(right))
-    });
-    found.first().copied()
-}
-
-/// Decade stations use only the explicit genre hierarchy; unknown styles stay distinct.
-fn era_main_label(tag: &str) -> String {
-    let lower = normalize_genre_text(tag);
-    let rolled = best_parent(&lower).unwrap_or(lower.as_str());
-    title_tag(rolled)
-}
-
-/// Drop a broad tag only when this file also has a listed child of that tag.
-fn effective_genre_tags(tags: &[String]) -> Vec<String> {
-    let mut kept = Vec::new();
-    for tag in tags {
-        let lower = normalize_genre_text(tag);
-        let suppressed = tags.iter().any(|other| {
-            let other_lower = normalize_genre_text(other);
-            other_lower != lower && is_parent_of(&lower, &other_lower)
-        });
-        if !suppressed && !kept.contains(tag) {
-            kept.push(tag.clone());
-        }
-    }
-    kept
+    usable_label_tag(&cleaned)
 }
 
 fn song_genre_raw(song: &serde_json::Value) -> Vec<String> {
@@ -522,6 +436,36 @@ fn init_db(path: &str) -> Connection {
             cluster TEXT NOT NULL,
             duration INTEGER NOT NULL,
             cover_id TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS track_metadata (
+            track_id TEXT PRIMARY KEY,
+            year INTEGER NOT NULL DEFAULT 0,
+            raw_genres_json TEXT NOT NULL DEFAULT '[]'
+        );
+        CREATE TABLE IF NOT EXISTS track_genres (
+            track_id TEXT NOT NULL,
+            genre_key TEXT NOT NULL,
+            display_name TEXT NOT NULL,
+            PRIMARY KEY (track_id, genre_key)
+        );
+        CREATE INDEX IF NOT EXISTS idx_track_genres_key ON track_genres(genre_key);
+        CREATE TABLE IF NOT EXISTS genre_nodes (
+            genre_key TEXT PRIMARY KEY,
+            display_name TEXT NOT NULL,
+            track_count INTEGER NOT NULL,
+            artist_count INTEGER NOT NULL,
+            family_key TEXT NOT NULL,
+            family_label TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS genre_relationships (
+            genre_a TEXT NOT NULL,
+            genre_b TEXT NOT NULL,
+            same_track_count INTEGER NOT NULL,
+            sonic_track_pairs INTEGER NOT NULL,
+            sonic_weight REAL NOT NULL,
+            shared_artist_count INTEGER NOT NULL,
+            affinity REAL NOT NULL,
+            PRIMARY KEY (genre_a, genre_b)
         );
         CREATE TABLE IF NOT EXISTS similar_artists (
             artist_name TEXT NOT NULL,
@@ -1947,8 +1891,8 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
 
     let mut all_tracks = Vec::new();
     let mut track_years: HashMap<String, u16> = HashMap::new();
-    let mut track_genre_tags: HashMap<String, Vec<String>> = HashMap::new();
     let mut track_file_tags: HashMap<String, Vec<String>> = HashMap::new();
+    let mut track_raw_genres: HashMap<String, Vec<String>> = HashMap::new();
     let folders_to_scan = if cfg.selected_folders.is_empty() {
         vec![None]
     } else {
@@ -2021,7 +1965,9 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
                             }
                         }
                     }
-                    let tags = effective_genre_tags(&cleaned);
+                    // Preserve every usable file tag. Genre relationships are inferred
+                    // later from library-wide evidence; no curated parent/child list applies.
+                    let tags = cleaned.clone();
                     let genre = if tags.is_empty() {
                         s["genre"].as_str().unwrap_or("").trim().to_string()
                     } else {
@@ -2036,8 +1982,8 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
                         if cover.is_empty() { id.clone() } else { cover }
                     };
                     if !id.is_empty() {
-                        track_genre_tags.insert(id.clone(), tags);
                         track_file_tags.insert(id.clone(), cleaned);
+                        track_raw_genres.insert(id.clone(), raw_genres.clone());
                         let song_year = s["year"].as_u64().unwrap_or(0) as u16;
                         let year = if (1950..2030).contains(&song_year) {
                             song_year
@@ -2081,14 +2027,8 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
     track_ids.dedup();
     let library: HashSet<String> = track_ids.iter().cloned().collect();
     let mut artist_of: HashMap<String, String> = HashMap::new();
-    let mut tags_of: HashMap<String, Vec<String>> = HashMap::new();
     for track in &all_tracks {
         artist_of.entry(track.0.clone()).or_insert_with(|| track.2.to_lowercase());
-        if let Some(tags) = track_genre_tags.get(&track.0) {
-            if !tags.is_empty() {
-                tags_of.insert(track.0.clone(), tags.clone());
-            }
-        }
     }
 
     let neighbors =
@@ -2126,6 +2066,30 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
         similarity_pairs.len()
     ));
 
+    let genre_model = discover_genres(&track_file_tags, &artist_of, &neighbors);
+    let display_by_key: HashMap<String, String> = genre_model
+        .nodes
+        .iter()
+        .map(|node| (node.genre_key.clone(), node.display_name.clone()))
+        .collect();
+    let family_by_genre: HashMap<String, String> = genre_model
+        .nodes
+        .iter()
+        .map(|node| (node.genre_key.clone(), node.family_label.clone()))
+        .collect();
+    let family_count = genre_model
+        .nodes
+        .iter()
+        .map(|node| node.family_key.clone())
+        .collect::<HashSet<_>>()
+        .len();
+    log_ha(&format!(
+        "dynamic genre model: {} styles, {} relationships, {} discovered families",
+        genre_model.nodes.len(),
+        genre_model.relationships.len(),
+        family_count
+    ));
+
     let floor = cfg.min_station_tracks.max(1);
     let count_artists = |ids: &[String]| -> usize {
         let mut seen = HashSet::new();
@@ -2136,15 +2100,15 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
         }
         seen.len()
     };
-    // A genre station contains only songs whose own tags name that station.
-    // A broad tag is removed only when a listed child tag is on the same file.
+    // Keep each file's own genre tags as separate stations. Related styles are
+    // discovered dynamically for family/era grouping, not suppressed by a static list.
     let mut by_tag: HashMap<String, Vec<String>> = HashMap::new();
     for id in &track_ids {
-        let Some(tags) = tags_of.get(id) else {
+        let Some(tags) = track_file_tags.get(id) else {
             continue;
         };
         for tag in tags {
-            by_tag.entry(tag.clone()).or_default().push(id.clone());
+            by_tag.entry(genre_key(tag)).or_default().push(id.clone());
         }
     }
     let mut pending: Vec<(String, Vec<String>)> = by_tag.into_iter().collect();
@@ -2154,7 +2118,11 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
     let mut used_station_ids: HashSet<String> = HashSet::new();
     let mut placed_ids: HashSet<String> = HashSet::new();
     let mut reasons: Vec<(String, String, String)> = Vec::new();
-    for (name, mut ids) in pending {
+    for (genre_key, mut ids) in pending {
+        let name = display_by_key
+            .get(&genre_key)
+            .cloned()
+            .unwrap_or_else(|| title_tag(&genre_key));
         ids.sort();
         ids.dedup();
         if ids.len() < floor || count_artists(&ids) < 2 {
@@ -2210,6 +2178,10 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
     let mut scan_tx = ScanTx { conn: &conn, open: true };
     conn.execute("DELETE FROM tracks", [])
         .map_err(|e| format!("Could not clear old tracks: {e}"))?;
+    for table in ["track_metadata", "track_genres", "genre_nodes", "genre_relationships"] {
+        conn.execute(&format!("DELETE FROM {table}"), [])
+            .map_err(|e| format!("Could not refresh {table}: {e}"))?;
+    }
     conn.execute("DELETE FROM similar_artists", [])
         .map_err(|e| format!("Could not clear old similar artists: {e}"))?;
     let mut existing_favorites: HashSet<String> = HashSet::new();
@@ -2242,6 +2214,73 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
             params![track.0, track.1, track.2, track.3, track.4, track.5, "", track.7, track.8],
         )
         .map_err(|e| format!("Could not save track {}: {e}", track.0))?;
+    }
+
+    // Persist the source metadata and discovered genre graph independently of
+    // station membership so future intelligence stages can build on these profiles.
+    for track in &all_tracks {
+        let year = track_years.get(&track.0).copied().unwrap_or(0);
+        let raw_genres = track_raw_genres.get(&track.0).cloned().unwrap_or_default();
+        conn.execute(
+            "INSERT INTO track_metadata (track_id, year, raw_genres_json) VALUES (?1, ?2, ?3)",
+            params![
+                track.0,
+                year,
+                serde_json::to_string(&raw_genres)
+                    .map_err(|e| format!("Could not serialize raw genres for {}: {e}", track.0))?
+            ],
+        )
+        .map_err(|e| format!("Could not save metadata for {}: {e}", track.0))?;
+
+        if let Some(tags) = track_file_tags.get(&track.0) {
+            for tag in tags {
+                conn.execute(
+                    "INSERT OR IGNORE INTO track_genres (track_id, genre_key, display_name)
+                     VALUES (?1, ?2, ?3)",
+                    params![track.0, genre_key(tag), tag],
+                )
+                .map_err(|e| format!("Could not save genre tag for {}: {e}", track.0))?;
+            }
+        }
+    }
+
+    for node in &genre_model.nodes {
+        conn.execute(
+            "INSERT INTO genre_nodes
+             (genre_key, display_name, track_count, artist_count, family_key, family_label)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                node.genre_key,
+                node.display_name,
+                node.track_count,
+                node.artist_count,
+                node.family_key,
+                node.family_label
+            ],
+        )
+        .map_err(|e| format!("Could not save discovered genre {}: {e}", node.genre_key))?;
+    }
+
+    for relation in &genre_model.relationships {
+        conn.execute(
+            "INSERT INTO genre_relationships
+             (genre_a, genre_b, same_track_count, sonic_track_pairs, sonic_weight,
+              shared_artist_count, affinity)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                relation.genre_a,
+                relation.genre_b,
+                relation.same_track_count,
+                relation.sonic_track_pairs,
+                relation.sonic_weight,
+                relation.shared_artist_count,
+                relation.affinity
+            ],
+        )
+        .map_err(|e| format!(
+            "Could not save genre relationship {}/{}: {e}",
+            relation.genre_a, relation.genre_b
+        ))?;
     }
 
     for (station_id, name, ids) in &sound_stations {
@@ -2281,7 +2320,11 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
         };
         let mut seen = HashSet::new();
         for tag in tags {
-            let main = era_main_label(tag);
+            let key = genre_key(tag);
+            let main = family_by_genre
+                .get(&key)
+                .cloned()
+                .unwrap_or_else(|| title_tag(&key));
             if seen.insert(main.clone()) {
                 main_members.entry(main.clone()).or_default().insert(track.0.clone());
                 rolled_by_track.entry(track.0.clone()).or_default().push(main);
@@ -2655,6 +2698,65 @@ async fn admin_scan_status(State(state): State<AppState>) -> impl IntoResponse {
     }))
 }
 
+async fn admin_genre_model(
+    State(state): State<AppState>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let conn = state.db.lock().unwrap();
+
+    let nodes = {
+        let mut stmt = conn
+            .prepare(
+                "SELECT genre_key, display_name, track_count, artist_count, family_key, family_label
+                 FROM genre_nodes ORDER BY family_label COLLATE NOCASE, display_name COLLATE NOCASE",
+            )
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        stmt.query_map([], |row| {
+            Ok(serde_json::json!({
+                "genre_key": row.get::<_, String>(0)?,
+                "display_name": row.get::<_, String>(1)?,
+                "track_count": row.get::<_, usize>(2)?,
+                "artist_count": row.get::<_, usize>(3)?,
+                "family_key": row.get::<_, String>(4)?,
+                "family_label": row.get::<_, String>(5)?,
+            }))
+        })
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    };
+
+    let relationships = {
+        let mut stmt = conn
+            .prepare(
+                "SELECT genre_a, genre_b, same_track_count, sonic_track_pairs,
+                        sonic_weight, shared_artist_count, affinity
+                 FROM genre_relationships ORDER BY affinity DESC, genre_a, genre_b LIMIT 1000",
+            )
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        stmt.query_map([], |row| {
+            Ok(serde_json::json!({
+                "genre_a": row.get::<_, String>(0)?,
+                "genre_b": row.get::<_, String>(1)?,
+                "same_track_count": row.get::<_, usize>(2)?,
+                "sonic_track_pairs": row.get::<_, usize>(3)?,
+                "sonic_weight": row.get::<_, f64>(4)?,
+                "shared_artist_count": row.get::<_, usize>(5)?,
+                "affinity": row.get::<_, f64>(6)?,
+            }))
+        })
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    };
+
+    Ok(Json(serde_json::json!({
+        "styles_discovered": nodes.len(),
+        "relationships_stored": relationships.len(),
+        "nodes": nodes,
+        "relationships": relationships
+    })))
+}
+
 fn build_router(state: AppState) -> Router {
     let mut r = Router::new()
         .route("/", get(index_html))
@@ -2679,6 +2781,7 @@ fn build_router(state: AppState) -> Router {
             .route("/api/admin/config", get(admin_get_config).post(admin_save_config))
             .route("/api/admin/rescan", post(admin_rescan))
             .route("/api/admin/scan-status", get(admin_scan_status))
+            .route("/api/admin/genre-model", get(admin_genre_model))
             .route("/api/admin/users", post(admin_add_user))
             .route("/api/admin/users/:username", delete(admin_del_user));
     }
@@ -2704,7 +2807,7 @@ async fn main() {
     let logins = Arc::new(Mutex::new(HashMap::new()));
     let http = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
-        .user_agent("NaviRadio/0.2.59 (https://github.com/BrunoNayrb/brunos-haos-apps)")
+        .user_agent("NaviRadio/0.3.0 (https://github.com/BrunoNayrb/brunos-haos-apps)")
         .build()
         .unwrap();
 
@@ -2751,7 +2854,7 @@ async fn main() {
     let admin_listener = tokio::net::TcpListener::bind(admin_addr).await.unwrap();
     let public_listener = tokio::net::TcpListener::bind(public_addr).await.unwrap();
     log_ha(&format!(
-        "version 0.2.59 listening admin={ingress_port} public={public_port}"
+        "version 0.3.0 listening admin={ingress_port} public={public_port}"
     ));
 
     tokio::select! {
@@ -2770,43 +2873,6 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn tags(values: &[&str]) -> Vec<String> {
-        values.iter().map(|value| value.to_string()).collect()
-    }
-
-    #[test]
-    fn genre_parent_is_suppressed_only_by_an_explicit_child_on_the_same_file() {
-        assert_eq!(
-            effective_genre_tags(&tags(&["Rock", "Hard Rock"])),
-            tags(&["Hard Rock"])
-        );
-        assert_eq!(
-            effective_genre_tags(&tags(&["Rock", "Jazz Fusion"])),
-            tags(&["Rock", "Jazz Fusion"])
-        );
-        assert_eq!(
-            effective_genre_tags(&tags(&["Punk", "Pop Punk"])),
-            tags(&["Pop Punk"])
-        );
-        assert_eq!(
-            effective_genre_tags(&tags(&["Alternative", "Indie Pop", "Electropop"])),
-            tags(&["Indie Pop", "Electropop"])
-        );
-        assert_eq!(
-            effective_genre_tags(&tags(&["Hard Rock", "Alternative Metal"])),
-            tags(&["Hard Rock", "Alternative Metal"])
-        );
-    }
-
-    #[test]
-    fn decade_family_uses_only_the_explicit_hierarchy() {
-        assert_eq!(era_main_label("Classic Rock"), "Rock");
-        assert_eq!(era_main_label("Hard Rock"), "Rock");
-        assert_eq!(era_main_label("Indie Pop"), "Pop");
-        assert_eq!(era_main_label("Jazz Fusion"), "Jazz Fusion");
-        assert_eq!(era_main_label("Alternative Metal"), "Alternative Metal");
-    }
 
     #[test]
     fn similarity_filter_uses_the_absolute_floor_without_relative_cutoff() {
