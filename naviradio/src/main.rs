@@ -261,6 +261,8 @@ fn genre_children(parent: &str) -> &'static [&'static str] {
         "rock" => &[
             "hard rock",
             "glam rock",
+            "classic rock",
+            "soft rock",
             "grunge",
             "britpop",
             "shoegaze",
@@ -312,83 +314,10 @@ fn best_parent(child: &str) -> Option<&'static str> {
     found.first().copied()
 }
 
-fn parent_affix(tag: &str) -> Option<&'static str> {
-    const PARENTS: &[&str] = &[
-        "rock",
-        "metal",
-        "punk",
-        "pop",
-        "electronic",
-        "alternative",
-        "indie",
-    ];
-    let mut suffix: Option<&'static str> = None;
-    let mut prefix: Option<&'static str> = None;
-    for parent in PARENTS {
-        if tag == *parent {
-            return Some(parent);
-        }
-        let as_suffix = tag.len() > parent.len()
-            && tag.ends_with(parent)
-            && tag.as_bytes().get(tag.len() - parent.len() - 1).copied() == Some(b' ');
-        let as_prefix = tag.len() > parent.len()
-            && tag.starts_with(parent)
-            && tag.as_bytes().get(parent.len()).copied() == Some(b' ');
-        if as_suffix && suffix.map(|have| parent.len() > have.len()).unwrap_or(true) {
-            suffix = Some(parent);
-        }
-        if as_prefix && prefix.map(|have| parent.len() > have.len()).unwrap_or(true) {
-            prefix = Some(parent);
-        }
-    }
-    suffix.or(prefix)
-}
-
-fn longest_affix(tag: &str, present: &HashSet<String>, prefix: bool) -> Option<String> {
-    let mut best: Option<String> = None;
-    for other in present {
-        if other.len() < 3 || other.len() >= tag.len() {
-            continue;
-        }
-        let split = if prefix {
-            tag.starts_with(other.as_str()) && tag.as_bytes().get(other.len()).copied() == Some(b' ')
-        } else {
-            tag.ends_with(other.as_str())
-                && tag
-                    .as_bytes()
-                    .get(tag.len() - other.len() - 1)
-                    .copied()
-                    == Some(b' ')
-        };
-        if split && best.as_ref().map(|have| other.len() > have.len()).unwrap_or(true) {
-            best = Some(other.clone());
-        }
-    }
-    best
-}
-
-fn era_main_label(tag: &str, present: &HashSet<String>) -> String {
+/// Decade stations use only the explicit genre hierarchy; unknown styles stay distinct.
+fn era_main_label(tag: &str) -> String {
     let lower = normalize_genre_text(tag);
-    let rolled = if let Some(parent) = best_parent(&lower) {
-        parent.to_string()
-    } else if let Some(parent) = parent_affix(&lower) {
-        parent.to_string()
-    } else if let Some(shorter) = longest_affix(&lower, present, false) {
-        if let Some(parent) = best_parent(&shorter).or_else(|| parent_affix(&shorter)) {
-            parent.to_string()
-        } else {
-            shorter
-        }
-    } else if let Some(shorter) = longest_affix(&lower, present, true) {
-        if let Some(parent) = best_parent(&shorter).or_else(|| parent_affix(&shorter)) {
-            parent.to_string()
-        } else {
-            shorter
-        }
-    } else {
-        lower
-    };
-    title_tag(&rolled)
+    title_tag(best_parent(&lower).unwrap_or(&lower))
 }
 
 /// Drop a broad tag only when this file also has a listed child of that tag.
@@ -456,16 +385,8 @@ fn keep_strong(found: Vec<(String, f64)>, self_id: &str, library: &HashSet<Strin
         .into_iter()
         .filter(|(other, score)| other != self_id && library.contains(other) && *score >= 0.55)
         .collect();
-    if found.is_empty() {
-        return found;
-    }
-    let best = found
-        .iter()
-        .map(|(_, score)| *score)
-        .filter(|score| *score < 0.98)
-        .fold(0.0_f64, f64::max);
-    let best = if best > 0.0 { best } else { 1.0 };
-    found.retain(|(_, score)| *score >= best * 0.7);
+    // The absolute 0.55 floor is the rule. A per-seed relative cutoff can
+    // discard otherwise valid evidence from independent source tracks.
     found.truncate(8);
     found
 }
@@ -2113,7 +2034,6 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
                         let cover = json_str(&s["coverArt"]);
                         if cover.is_empty() { id.clone() } else { cover }
                     };
-                    let style_key = clean_tag(&genre).unwrap_or_default();
                     if !id.is_empty() {
                         track_genre_tags.insert(id.clone(), tags);
                         track_file_tags.insert(id.clone(), cleaned);
@@ -2133,7 +2053,7 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
                             artist_id,
                             album_name,
                             genre,
-                            style_key,
+                            String::new(),
                             duration,
                             cover_id,
                         ));
@@ -2272,16 +2192,6 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
         placed_ids.len()
     ));
 
-    let mut genre_of_track: HashMap<String, String> = HashMap::new();
-    for (station_id, _, ids) in &sound_stations {
-        for id in ids {
-            genre_of_track.entry(id.clone()).or_insert_with(|| station_id.clone());
-        }
-    }
-    for track in &mut all_tracks {
-        track.6 = genre_of_track.get(&track.0).cloned().unwrap_or_default();
-    }
-
     let conn = state.db.lock().unwrap();
     struct ScanTx<'a> {
         conn: &'a Connection,
@@ -2294,10 +2204,13 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
             }
         }
     }
-    conn.execute_batch("BEGIN IMMEDIATE").unwrap();
+    conn.execute_batch("BEGIN IMMEDIATE")
+        .map_err(|e| format!("Could not begin library update: {e}"))?;
     let mut scan_tx = ScanTx { conn: &conn, open: true };
-    conn.execute("DELETE FROM tracks", []).unwrap();
-    conn.execute("DELETE FROM similar_artists", []).unwrap();
+    conn.execute("DELETE FROM tracks", [])
+        .map_err(|e| format!("Could not clear old tracks: {e}"))?;
+    conn.execute("DELETE FROM similar_artists", [])
+        .map_err(|e| format!("Could not clear old similar artists: {e}"))?;
     let mut existing_favorites: HashSet<String> = HashSet::new();
     if let Ok(mut stmt) = conn.prepare("SELECT id FROM stations WHERE is_favorite = 1") {
         if let Ok(rows) = stmt.query_map([], |row| row.get(0)) {
@@ -2306,24 +2219,28 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
             }
         }
     }
-    conn.execute("DELETE FROM stations", []).unwrap();
-    conn.execute("DELETE FROM station_reasons", []).unwrap();
+    conn.execute("DELETE FROM stations", [])
+        .map_err(|e| format!("Could not clear old stations: {e}"))?;
+    conn.execute("DELETE FROM station_reasons", [])
+        .map_err(|e| format!("Could not clear old station reasons: {e}"))?;
 
     for (a, b) in &similarity_pairs {
-        let _ = conn.execute(
+        conn.execute(
             "INSERT OR IGNORE INTO similar_artists (artist_name, similar_name) VALUES (?1, ?2)",
             params![a, b],
-        );
+        )
+        .map_err(|e| format!("Could not save similar artist: {e}"))?;
     }
 
     let mut stations_built = 0;
     let mut placed = 0usize;
     for track in &all_tracks {
-        let _ = conn.execute(
+        conn.execute(
             "INSERT OR REPLACE INTO tracks (id, title, artist, artist_id, album, genre, cluster, duration, cover_id)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            params![track.0, track.1, track.2, track.3, track.4, track.5, track.6, track.7, track.8],
-        );
+            params![track.0, track.1, track.2, track.3, track.4, track.5, "", track.7, track.8],
+        )
+        .map_err(|e| format!("Could not save track {}: {e}", track.0))?;
     }
 
     for (station_id, name, ids) in &sound_stations {
@@ -2333,7 +2250,7 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
             .map(|track| track.8.clone())
             .unwrap_or_default();
         let is_fav = if existing_favorites.contains(station_id) { 1 } else { 0 };
-        let _ = conn.execute(
+        conn.execute(
             "INSERT INTO stations (id, name, category, description, core_tracks_json, fringe_tracks_json, cover_id, is_favorite)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
@@ -2341,12 +2258,13 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
                 name,
                 "Genre Stations",
                 format!("{} songs", ids.len()),
-                serde_json::to_string(&ids).unwrap(),
+                serde_json::to_string(&ids).map_err(|e| format!("Could not serialize genre station tracks: {e}"))?,
                 "[]",
                 cover,
                 is_fav
             ],
-        );
+        )
+        .map_err(|e| format!("Could not save genre station {name}: {e}"))?;
         placed += ids.len();
         stations_built += 1;
         log_ha(&format!("genre station {name} songs={}", ids.len()));
@@ -2354,15 +2272,6 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
 
     let era_floor = 8usize;
     let mut era_buckets: HashMap<(String, String), (String, Vec<String>, String)> = HashMap::new();
-    let mut present_genres: HashSet<String> = HashSet::new();
-    for tags in track_file_tags.values() {
-        for tag in tags {
-            let lower = normalize_genre_text(tag);
-            if lower.len() >= 3 {
-                present_genres.insert(lower);
-            }
-        }
-    }
     let mut main_members: HashMap<String, HashSet<String>> = HashMap::new();
     let mut rolled_by_track: HashMap<String, Vec<String>> = HashMap::new();
     for track in &all_tracks {
@@ -2371,7 +2280,7 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
         };
         let mut seen = HashSet::new();
         for tag in tags {
-            let main = era_main_label(tag, &present_genres);
+            let main = era_main_label(tag);
             if seen.insert(main.clone()) {
                 main_members.entry(main.clone()).or_default().insert(track.0.clone());
                 rolled_by_track.entry(track.0.clone()).or_default().push(main);
@@ -2398,13 +2307,6 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
         for main in mains {
             let chosen = if allowed.contains(main) {
                 main.clone()
-            } else if let Some(parent) = parent_affix(&normalize_genre_text(main)) {
-                let label = title_tag(parent);
-                if allowed.contains(&label) {
-                    label
-                } else {
-                    continue;
-                }
             } else {
                 continue;
             };
@@ -2444,7 +2346,7 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
             let label = format!("{decade} {family}");
             let station_id = format!("era-{decade}-{}", family_slug(&family));
             let is_fav = if existing_favorites.contains(&station_id) { 1 } else { 0 };
-            let _ = conn.execute(
+            conn.execute(
                 "INSERT INTO stations (id, name, category, description, core_tracks_json, fringe_tracks_json, cover_id, is_favorite)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
@@ -2452,12 +2354,13 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
                     label,
                     "Era Stations",
                     format!("{} songs", ids.len()),
-                    serde_json::to_string(&ids).unwrap(),
+                    serde_json::to_string(&ids).map_err(|e| format!("Could not serialize era station tracks: {e}"))?,
                     "[]",
                     cover,
                     is_fav
                 ],
-            );
+            )
+            .map_err(|e| format!("Could not save era station {label}: {e}"))?;
             stations_built += 1;
             log_ha(&format!("era station {label} songs={}", ids.len()));
         }
@@ -2591,7 +2494,7 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
         }
         let is_fav = if existing_favorites.contains(&st_id) { 1 } else { 0 };
         let cover = artist_cover.get(&artist_key).cloned().unwrap_or_default();
-        let _ = conn.execute(
+        conn.execute(
             "INSERT INTO stations (id, name, category, description, core_tracks_json, fringe_tracks_json, cover_id, is_favorite)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
@@ -2599,12 +2502,13 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
                 format!("{artist_name} Radio"),
                 "Artist Stations",
                 description,
-                serde_json::to_string(&own).unwrap(),
-                serde_json::to_string(&fringe).unwrap(),
+                serde_json::to_string(&own).map_err(|e| format!("Could not serialize artist core tracks: {e}"))?,
+                serde_json::to_string(&fringe).map_err(|e| format!("Could not serialize artist fringe tracks: {e}"))?,
                 cover,
                 is_fav
             ],
-        );
+        )
+        .map_err(|e| format!("Could not save artist station {artist_name}: {e}"))?;
         stations_built += 1;
         log_ha(&format!(
             "artist station {artist_name} songs={} fringe={}",
@@ -2616,13 +2520,15 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
         "artist fringe admitted={admitted_artists} rejected={rejected_artists}"
     ));
     for (station_id, track_id, reason) in &reasons {
-        let _ = conn.execute(
+        conn.execute(
             "INSERT OR REPLACE INTO station_reasons (station_id, track_id, reason) VALUES (?1, ?2, ?3)",
             params![station_id, track_id, reason],
-        );
+        )
+        .map_err(|e| format!("Could not save station reason for {station_id}/{track_id}: {e}"))?;
     }
+    conn.execute_batch("COMMIT")
+        .map_err(|e| format!("Could not commit library update: {e}"))?;
     scan_tx.open = false;
-    conn.execute_batch("COMMIT").unwrap();
 
     log_ha(&format!(
         "stations={} genre_songs={} indexed={}",
@@ -2797,7 +2703,7 @@ async fn main() {
     let logins = Arc::new(Mutex::new(HashMap::new()));
     let http = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
-        .user_agent("NaviRadio/0.2.58 (https://github.com/BrunoNayrb/brunos-haos-apps)")
+        .user_agent("NaviRadio/0.2.59 (https://github.com/BrunoNayrb/brunos-haos-apps)")
         .build()
         .unwrap();
 
@@ -2844,7 +2750,7 @@ async fn main() {
     let admin_listener = tokio::net::TcpListener::bind(admin_addr).await.unwrap();
     let public_listener = tokio::net::TcpListener::bind(public_addr).await.unwrap();
     log_ha(&format!(
-        "version 0.2.58 listening admin={ingress_port} public={public_port}"
+        "version 0.2.59 listening admin={ingress_port} public={public_port}"
     ));
 
     tokio::select! {
@@ -2856,5 +2762,63 @@ async fn main() {
             public_listener,
             public_app.into_make_service_with_connect_info::<SocketAddr>(),
         ) => {},
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tags(values: &[&str]) -> Vec<String> {
+        values.iter().map(|value| value.to_string()).collect()
+    }
+
+    #[test]
+    fn genre_parent_is_suppressed_only_by_an_explicit_child_on_the_same_file() {
+        assert_eq!(
+            effective_genre_tags(&tags(&["Rock", "Hard Rock"])),
+            tags(&["Hard Rock"])
+        );
+        assert_eq!(
+            effective_genre_tags(&tags(&["Rock", "Jazz Fusion"])),
+            tags(&["Rock", "Jazz Fusion"])
+        );
+        assert_eq!(
+            effective_genre_tags(&tags(&["Punk", "Pop Punk"])),
+            tags(&["Pop Punk"])
+        );
+        assert_eq!(
+            effective_genre_tags(&tags(&["Alternative", "Indie Pop", "Electropop"])),
+            tags(&["Indie Pop", "Electropop"])
+        );
+        assert_eq!(
+            effective_genre_tags(&tags(&["Hard Rock", "Alternative Metal"])),
+            tags(&["Hard Rock", "Alternative Metal"])
+        );
+    }
+
+    #[test]
+    fn decade_family_uses_only_the_explicit_hierarchy() {
+        assert_eq!(era_main_label("Classic Rock"), "Rock");
+        assert_eq!(era_main_label("Hard Rock"), "Rock");
+        assert_eq!(era_main_label("Indie Pop"), "Pop");
+        assert_eq!(era_main_label("Jazz Fusion"), "Jazz Fusion");
+        assert_eq!(era_main_label("Alternative Metal"), "Alternative Metal");
+    }
+
+    #[test]
+    fn similarity_filter_uses_the_absolute_floor_without_relative_cutoff() {
+        let library = HashSet::from(["seed".to_string(), "strong".to_string(), "valid".to_string()]);
+        let found = vec![
+            ("strong".to_string(), 0.95),
+            ("valid".to_string(), 0.60),
+            ("seed".to_string(), 0.99),
+            ("outside".to_string(), 0.99),
+        ];
+        assert_eq!(
+            keep_strong(found, "seed", &library),
+            vec![("strong".to_string(), 0.95), ("valid".to_string(), 0.60)]
+        );
     }
 }
