@@ -317,7 +317,8 @@ fn best_parent(child: &str) -> Option<&'static str> {
 /// Decade stations use only the explicit genre hierarchy; unknown styles stay distinct.
 fn era_main_label(tag: &str) -> String {
     let lower = normalize_genre_text(tag);
-    title_tag(best_parent(&lower).unwrap_or(&lower))
+    let rolled = best_parent(&lower).unwrap_or(lower.as_str());
+    title_tag(rolled)
 }
 
 /// Drop a broad tag only when this file also has a listed child of that tag.
