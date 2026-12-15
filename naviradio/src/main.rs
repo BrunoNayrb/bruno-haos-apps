@@ -2712,19 +2712,22 @@ async fn admin_genre_model(
                  FROM genre_nodes ORDER BY family_label COLLATE NOCASE, display_name COLLATE NOCASE",
             )
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        stmt.query_map([], |row| {
-            Ok(serde_json::json!({
-                "genre_key": row.get::<_, String>(0)?,
-                "display_name": row.get::<_, String>(1)?,
-                "track_count": row.get::<_, i64>(2)?,
-                "artist_count": row.get::<_, i64>(3)?,
-                "family_key": row.get::<_, String>(4)?,
-                "family_label": row.get::<_, String>(5)?,
-            }))
-        })
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(serde_json::json!({
+                    "genre_key": row.get::<_, String>(0)?,
+                    "display_name": row.get::<_, String>(1)?,
+                    "track_count": row.get::<_, i64>(2)?,
+                    "artist_count": row.get::<_, i64>(3)?,
+                    "family_key": row.get::<_, String>(4)?,
+                    "family_label": row.get::<_, String>(5)?,
+                }))
+            })
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let values = rows
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        values
     };
 
     let relationships = {
@@ -2735,21 +2738,24 @@ async fn admin_genre_model(
                  FROM genre_relationships ORDER BY affinity DESC, genre_a, genre_b LIMIT 1000",
             )
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        stmt.query_map([], |row| {
-            Ok(serde_json::json!({
-                "genre_a": row.get::<_, String>(0)?,
-                "genre_b": row.get::<_, String>(1)?,
-                "same_track_count": row.get::<_, usize>(2)?,
-                "sonic_track_pairs": row.get::<_, usize>(3)?,
-                "sonic_weight": row.get::<_, f64>(4)?,
-                "shared_artist_count": row.get::<_, i64>(5)?,
-                "affinity": row.get::<_, f64>(6)?,
-                "broader_genre": row.get::<_, Option<String>>(7)?,
-            }))
-        })
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(serde_json::json!({
+                    "genre_a": row.get::<_, String>(0)?,
+                    "genre_b": row.get::<_, String>(1)?,
+                    "same_track_count": row.get::<_, i64>(2)?,
+                    "sonic_track_pairs": row.get::<_, i64>(3)?,
+                    "sonic_weight": row.get::<_, f64>(4)?,
+                    "shared_artist_count": row.get::<_, i64>(5)?,
+                    "affinity": row.get::<_, f64>(6)?,
+                    "broader_genre": row.get::<_, Option<String>>(7)?,
+                }))
+            })
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let values = rows
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        values
     };
 
     Ok(Json(serde_json::json!({
