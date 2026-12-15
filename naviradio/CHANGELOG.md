@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.59
+
+- Decade stations now use only the explicit genre hierarchy; fuzzy prefix/suffix matching is removed.
+- Similarity matches use the absolute 0.55 floor without an additional relative cutoff.
+- Required scan database writes now fail the scan and roll back the station replacement on error. The unused track cluster field is left empty.
+- Add automated tests for genre suppression, decade family labels, and similarity filtering.
+
 ## 0.2.58
 
 - Decade stations are broad again. A style only gets a decade station when the library has at least 8 songs in it, and that decade also has at least 8. Classic Rock and the other rock styles still go into 70s Rock instead of their own stations.
