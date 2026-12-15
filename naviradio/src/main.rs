@@ -2716,8 +2716,8 @@ async fn admin_genre_model(
             Ok(serde_json::json!({
                 "genre_key": row.get::<_, String>(0)?,
                 "display_name": row.get::<_, String>(1)?,
-                "track_count": row.get::<_, usize>(2)?,
-                "artist_count": row.get::<_, usize>(3)?,
+                "track_count": row.get::<_, i64>(2)?,
+                "artist_count": row.get::<_, i64>(3)?,
                 "family_key": row.get::<_, String>(4)?,
                 "family_label": row.get::<_, String>(5)?,
             }))
@@ -2742,7 +2742,7 @@ async fn admin_genre_model(
                 "same_track_count": row.get::<_, usize>(2)?,
                 "sonic_track_pairs": row.get::<_, usize>(3)?,
                 "sonic_weight": row.get::<_, f64>(4)?,
-                "shared_artist_count": row.get::<_, usize>(5)?,
+                "shared_artist_count": row.get::<_, i64>(5)?,
                 "affinity": row.get::<_, f64>(6)?,
                 "broader_genre": row.get::<_, Option<String>>(7)?,
             }))
