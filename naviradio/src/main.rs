@@ -281,6 +281,76 @@ fn is_parent_of(parent: &str, child: &str) -> bool {
     genre_children(parent).contains(&child)
 }
 
+fn best_parent(child: &str) -> Option<&'static str> {
+    const PARENTS: &[&str] = &[
+        "rock",
+        "metal",
+        "punk",
+        "pop",
+        "electronic",
+        "alternative",
+        "indie",
+    ];
+    let mut found: Vec<&'static str> = PARENTS
+        .iter()
+        .copied()
+        .filter(|parent| is_parent_of(parent, child))
+        .collect();
+    if found.is_empty() {
+        return None;
+    }
+    let tail = child.rsplit(' ').next().unwrap_or(child);
+    if let Some(hit) = found.iter().copied().find(|parent| *parent == tail) {
+        return Some(hit);
+    }
+    found.sort_by(|left, right| {
+        genre_children(right)
+            .len()
+            .cmp(&genre_children(left).len())
+            .then(left.cmp(right))
+    });
+    found.first().copied()
+}
+
+fn longest_affix(tag: &str, present: &HashSet<String>, prefix: bool) -> Option<String> {
+    let mut best: Option<String> = None;
+    for other in present {
+        if other.len() < 3 || other.len() >= tag.len() {
+            continue;
+        }
+        let split = if prefix {
+            tag.starts_with(other.as_str()) && tag.as_bytes().get(other.len()).copied() == Some(b' ')
+        } else {
+            tag.ends_with(other.as_str())
+                && tag
+                    .as_bytes()
+                    .get(tag.len() - other.len() - 1)
+                    .copied()
+                    == Some(b' ')
+        };
+        if split && best.as_ref().map(|have| other.len() > have.len()).unwrap_or(true) {
+            best = Some(other.clone());
+        }
+    }
+    best
+}
+
+/// Era stations use a broad genre. Indie Rock becomes Rock when Rock is the parent
+/// or the library itself uses Rock. Rap stays Rap when nothing broader is there.
+fn era_main_label(tag: &str, present: &HashSet<String>) -> String {
+    let lower = normalize_genre_text(tag);
+    let rolled = if let Some(parent) = best_parent(&lower) {
+        parent.to_string()
+    } else if let Some(shorter) = longest_affix(&lower, present, false) {
+        shorter
+    } else if let Some(shorter) = longest_affix(&lower, present, true) {
+        shorter
+    } else {
+        lower
+    };
+    title_tag(&rolled)
+}
+
 /// Drop a broad tag only when this file also has a listed child of that tag.
 fn effective_genre_tags(tags: &[String]) -> Vec<String> {
     let mut kept = Vec::new();
@@ -2245,6 +2315,15 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
     }
 
     let mut era_buckets: HashMap<(String, String), (String, Vec<String>, String)> = HashMap::new();
+    let mut present_genres: HashSet<String> = HashSet::new();
+    for tags in track_file_tags.values() {
+        for tag in tags {
+            let lower = normalize_genre_text(tag);
+            if lower.len() >= 3 {
+                present_genres.insert(lower);
+            }
+        }
+    }
     for track in &all_tracks {
         let Some(year) = track_years.get(&track.0).copied() else {
             continue;
@@ -2256,8 +2335,9 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
             continue;
         };
         for family in families {
+            let main = era_main_label(family, &present_genres);
             let entry = era_buckets
-                .entry((decade.to_string(), family.clone()))
+                .entry((decade.to_string(), main))
                 .or_insert_with(|| (decade.to_string(), Vec::new(), track.8.clone()));
             if !entry.1.iter().any(|id| id == &track.0) {
                 entry.1.push(track.0.clone());
@@ -2645,7 +2725,7 @@ async fn main() {
     let logins = Arc::new(Mutex::new(HashMap::new()));
     let http = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
-        .user_agent("NaviRadio/0.2.55 (https://github.com/BrunoNayrb/brunos-haos-apps)")
+        .user_agent("NaviRadio/0.2.56 (https://github.com/BrunoNayrb/brunos-haos-apps)")
         .build()
         .unwrap();
 
@@ -2692,7 +2772,7 @@ async fn main() {
     let admin_listener = tokio::net::TcpListener::bind(admin_addr).await.unwrap();
     let public_listener = tokio::net::TcpListener::bind(public_addr).await.unwrap();
     log_ha(&format!(
-        "version 0.2.55 listening admin={ingress_port} public={public_port}"
+        "version 0.2.56 listening admin={ingress_port} public={public_port}"
     ));
 
     tokio::select! {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.56
+
+- Decade stations use a broad genre. 70s Rock includes Hard Rock, Indie Rock, Grunge, and other rock styles from that decade. There is no 90s Indie Rock station. A genre with nothing broader behind it, such as Rap, stays its own decade station.
+
 ## 0.2.55
 
 - Hovering a filled heart says how many favorites lists that song is in, and that a click adds it to another list.
