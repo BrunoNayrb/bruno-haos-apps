@@ -42,4 +42,6 @@ python3 tools/review_diagnostics.py naviradio-diagnostics.json
 
 The reviewer uses the Stage 3 weights: 65% direct sonic similarity, 25% shared
 neighbours, and 10% genre overlap. A shared genre tag alone is not a
-recommendation. Add `--artist Queen` to rank every track by that artist.
+recommendation. Add `--artist Queen` to rank every track by that artist. Add
+`--stations` to apply the artist-station rule: another artist is included only
+when at least three of the seed artist's songs score 0.55 or better against it.

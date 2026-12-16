@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Rank NaviRadio recommendations from a diagnostic export.
 
-Uses the same rules as naviradio-standalone/src/recommendation.rs:
-direct sonic similarity is the primary signal, shared neighbours are
-secondary, and genre overlap is only a tie-breaker. Genre overlap alone
-never creates a recommendation. Standard library only.
+Uses the same rules as naviradio-standalone/src/recommendation.rs for
+single-track ranking, and the artist-station rule from the library scan:
+another artist is included only when at least three different songs by the
+seed artist score 0.55 or better. Standard library only.
 """
 from __future__ import annotations
 
@@ -152,6 +152,73 @@ def print_seed(seed: dict, ranked: list[dict]) -> None:
         )
 
 
+def artist_stations(tracks: list[dict], by_id: dict[str, dict], names: list[str]) -> None:
+    """Apply the scan's artist-station rule to the named artists."""
+    by_artist: dict[str, list[dict]] = {}
+    display: dict[str, str] = {}
+    for track in tracks:
+        key = (track.get("artist") or "").strip().lower()
+        if not key:
+            continue
+        by_artist.setdefault(key, []).append(track)
+        display.setdefault(key, track.get("artist") or key)
+
+    print("\nArtist stations")
+    for name in names:
+        key = name.strip().lower()
+        own = by_artist.get(key, [])
+        print(f"\n{display.get(key, name)} Radio — {len(own)} songs")
+        if not own:
+            print("  artist not in this export")
+            continue
+        evidence: dict[str, dict[str, float]] = {}
+        matched: dict[str, dict[str, float]] = {}
+        for song in own:
+            for neighbor in song.get("neighbors") or []:
+                try:
+                    score = float(neighbor.get("similarity", 0.0))
+                except (TypeError, ValueError):
+                    continue
+                if score < 0.55:
+                    continue
+                other = by_id.get(str(neighbor.get("track_id") or ""))
+                if other is None:
+                    continue
+                other_key = (other.get("artist") or "").strip().lower()
+                if not other_key or other_key == key:
+                    continue
+                sources = evidence.setdefault(other_key, {})
+                sources[song["id"]] = max(sources.get(song["id"], 0.0), score)
+                heard = matched.setdefault(other_key, {})
+                heard[other["id"]] = max(heard.get(other["id"], 0.0), score)
+        admitted = []
+        for other_key, sources in evidence.items():
+            if len(sources) < 3:
+                continue
+            average = sum(sources.values()) / len(sources)
+            if average < 0.55:
+                continue
+            admitted.append((
+                average,
+                len(sources),
+                display.get(other_key, other_key),
+                matched[other_key],
+            ))
+        admitted.sort(key=lambda item: (-item[0], item[2]))
+        if not admitted:
+            print("  no other artist qualified")
+            continue
+        for average, count, artist_name, songs in admitted:
+            best = sorted(songs.items(), key=lambda item: (-item[1], item[0]))[:4]
+            shown = []
+            for track_id, score in best:
+                other = by_id.get(track_id)
+                title = other.get("title") if other else track_id
+                shown.append(f"{title} {score:.2f}")
+            print(f"  {average:.2f} across {count} songs: {artist_name}")
+            print(f"    {'; '.join(shown)}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("export", help="naviradio-diagnostics JSON file")
@@ -159,6 +226,8 @@ def main() -> int:
     parser.add_argument("--max-per-artist", type=int, default=2, help="artist cap (default 2)")
     parser.add_argument("--artist", action="append", default=[],
                         help="print every track by this artist; repeatable")
+    parser.add_argument("--stations", action="store_true",
+                        help="also print artist stations for the default artists")
     args = parser.parse_args()
     limit = max(1, min(args.limit, 100))
     max_per_artist = max(1, min(args.max_per_artist, 10))
@@ -170,6 +239,7 @@ def main() -> int:
         return 1
 
     maps = {track["id"]: neighbor_map(track) for track in tracks if track.get("id")}
+    by_id = {track["id"]: track for track in tracks if track.get("id")}
     empty = [track for track in tracks if not maps.get(track["id"])]
     print(f"Tracks: {len(tracks)}")
     print(f"Tracks with sonic neighbours: {len(tracks) - len(empty)}")
@@ -197,6 +267,10 @@ def main() -> int:
 
     for seed in seeds:
         print_seed(seed, rank(seed, tracks, maps, limit, max_per_artist))
+
+    if args.stations:
+        names = args.artist or ["Queen", "Oliver Tree", "Foo Fighters", "Linkin Park"]
+        artist_stations(tracks, by_id, names)
     return 0
 
 
