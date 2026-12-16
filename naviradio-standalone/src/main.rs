@@ -2752,6 +2752,81 @@ async fn admin_scan_status(State(state): State<AppState>) -> impl IntoResponse {
     }))
 }
 
+fn load_profiles(conn: &Connection) -> Result<HashMap<String, TrackProfile>, StatusCode> {
+    let mut stmt = conn
+        .prepare("SELECT track_id, profile_json FROM track_profiles")
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let mapped = stmt
+        .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let rows = mapped
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let mut profiles = HashMap::new();
+    for (stored_id, json) in rows {
+        let profile: TrackProfile =
+            serde_json::from_str(&json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        if profile.track_id != stored_id {
+            return Err(StatusCode::INTERNAL_SERVER_ERROR);
+        }
+        profiles.insert(stored_id, profile);
+    }
+    Ok(profiles)
+}
+
+async fn api_track_radio(
+    State(state): State<AppState>,
+    Path(track_id): Path<String>,
+    Query(query): Query<RecommendationQuery>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<TrackOut>>, StatusCode> {
+    if !is_authenticated(&state, &headers) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let conn = state.db.lock().unwrap();
+    let exists: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM tracks WHERE id = ?1",
+            params![track_id],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
+    if exists == 0 {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    let profiles = load_profiles(&conn)?;
+    let limit = query.limit.unwrap_or(40).clamp(1, 100);
+    let max_per_artist = query.max_per_artist.unwrap_or(2).clamp(1, 10);
+    let excluded = HashSet::from([track_id.clone()]);
+    let recommendations = rank_recommendations(
+        &track_id,
+        &profiles,
+        &excluded,
+        limit,
+        max_per_artist,
+    );
+    let mut out = Vec::new();
+    for item in recommendations {
+        if let Ok(track) = conn.query_row(
+            "SELECT id, title, artist, album, duration FROM tracks WHERE id = ?1",
+            params![item.track_id],
+            |row| {
+                Ok(TrackOut {
+                    id: row.get(0)?,
+                    title: row.get(1)?,
+                    artist: row.get(2)?,
+                    album: row.get(3)?,
+                    duration: row.get(4)?,
+                    is_fringe: false,
+                })
+            },
+        ) {
+            out.push(track);
+        }
+    }
+    Ok(Json(out))
+}
+
 async fn admin_track_recommendations(
     State(state): State<AppState>,
     Path(track_id): Path<String>,
@@ -2771,27 +2846,7 @@ async fn admin_track_recommendations(
         )
         .map_err(|_| StatusCode::NOT_FOUND)?;
 
-    let rows = {
-        let mut stmt = conn
-            .prepare("SELECT track_id, profile_json FROM track_profiles")
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        let mapped = stmt
-            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        mapped
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-    };
-
-    let mut profiles: HashMap<String, TrackProfile> = HashMap::new();
-    for (stored_id, json) in rows {
-        let profile: TrackProfile = serde_json::from_str(&json)
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        if profile.track_id != stored_id {
-            return Err(StatusCode::INTERNAL_SERVER_ERROR);
-        }
-        profiles.insert(stored_id, profile);
-    }
+    let profiles = load_profiles(&conn)?;
 
     let limit = query.limit.unwrap_or(20).clamp(1, 100);
     let max_per_artist = query.max_per_artist.unwrap_or(2).clamp(1, 10);
@@ -2919,6 +2974,7 @@ fn build_router(state: AppState) -> Router {
         .route("/api/stations/:id/tracks", get(api_station_tracks))
         .route("/api/stations/:id/reasons", get(api_station_reasons))
         .route("/api/stations/:id/queue", get(api_station_queue))
+        .route("/api/tracks/:id/radio", get(api_track_radio))
         .route("/api/stream/:id", get(proxy_stream))
         .route("/api/cover/:id", get(proxy_cover))
         .route("/api/icons/:id", get(api_icon_get).post(api_icon_save).delete(api_icon_delete))

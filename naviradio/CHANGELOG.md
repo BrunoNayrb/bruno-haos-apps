@@ -4,7 +4,7 @@
 
 - Persist each track's sonic neighbours during the library scan.
 - Add an admin-only recommendation check at `/api/admin/recommendations/{track_id}`.
-- Genre, era, and artist stations are unchanged. This is not a released version.
+- Add a Similar button that queues songs by the sonic scorer. Genre, era, and artist stations are unchanged.
 
 ## 0.3.0
 

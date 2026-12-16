@@ -8,7 +8,7 @@
 - Add per-artist result balancing and explainable score components.
 - Add an admin/Ingress-only recommendation diagnostic endpoint.
 - Keep the existing station builder and playback behavior unchanged.
-- Ignore a trace of shared neighbours. A genre tag can no longer turn that trace into a recommendation.
+- Add a Similar button that queues songs by the sonic scorer without changing genre, era, or artist stations.
 
 ## 0.3.0
 

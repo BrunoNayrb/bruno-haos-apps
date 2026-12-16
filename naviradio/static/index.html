@@ -475,7 +475,16 @@
       display: grid;
       place-items: center;
     }
-    button.icon-btn:hover { background: #2a3140; color: var(--text); }
+    button.similar-btn {
+      background: transparent;
+      color: var(--muted);
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid #2a3140;
+      font-size: 12px;
+    }
+    button.similar-btn:hover { color: var(--text); border-color: #60a5fa; }
     button.icon-btn.faved { color: #fb7185; }
     button.icon-btn.on { color: #60a5fa; }
     button.play-btn {
@@ -853,6 +862,7 @@
       </div>
     </div>
     <div class="player-tools">
+      <button class="similar-btn" id="similarBtn" title="Play songs that sound like this one" hidden>Similar</button>
       <button class="icon-btn" id="favBtn" title="Favorite station" hidden></button>
       <button class="icon-btn" id="queueBtn" title="Radio queue"></button>
     </div>
@@ -979,6 +989,7 @@
     document.getElementById('npCover').onclick = () => { if (current) openNowPlaying(); };
     document.getElementById('playPauseBtn').onclick = togglePlay;
     document.getElementById('queueBtn').onclick = toggleQueuePanel;
+    document.getElementById('similarBtn').onclick = playSimilar;
     document.getElementById('progress').onclick = seekAudio;
 
     audio.addEventListener('ended', () => playNext());
@@ -2118,6 +2129,7 @@
       audio.src = 'api/stream/' + encodeURIComponent(track.id);
       audio.play();
       document.getElementById('playerBar').classList.add('visible');
+      document.getElementById('similarBtn').hidden = false;
       highlightCurrent();
       renderQueuePanel();
       renderUpNext();
@@ -2159,6 +2171,18 @@
       });
     }
 
+    async function playSimilar() {
+      if (!current) return;
+      const res = await fetch('api/tracks/' + encodeURIComponent(current.id) + '/radio', { headers: apiHeaders() });
+      if (!res.ok) return;
+      const tracks = await res.json();
+      if (!tracks.length) return;
+      stationTracks = [current].concat(tracks);
+      queue = tracks.slice();
+      renderQueuePanel();
+      renderUpNext();
+    }
+
     async function playNext() {
       if (!queue.length && repeatOn && stationTracks.length) {
         queue = shuffleOn
@@ -2197,6 +2221,7 @@
       history = [];
       queueOpen = false;
       document.getElementById('playerBar').classList.remove('visible');
+      document.getElementById('similarBtn').hidden = true;
       document.getElementById('queuePanel').classList.add('hidden');
       document.getElementById('queueBtn').classList.remove('on');
       document.getElementById('progressFill').style.width = '0%';
