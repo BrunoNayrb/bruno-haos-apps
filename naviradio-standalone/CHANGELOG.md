@@ -6,7 +6,7 @@
 - Add deterministic recommendation scoring using direct similarity, weighted neighbour overlap, and genre overlap as a tie-breaker.
 - Require sonic evidence; genre overlap alone cannot create a recommendation.
 - Add per-artist result balancing and explainable score components.
-- Add an authenticated admin/Ingress recommendation diagnostic endpoint.
+- Add an admin/Ingress-only recommendation diagnostic endpoint.
 - Keep the existing station builder and playback behavior unchanged.
 - No separate audio-analysis model, external AI service, LLM, or new Rust dependency.
 
@@ -18,8 +18,6 @@
 - Group decade stations using conservative complete-link genre families, preventing a single weak relationship from chaining unrelated styles together.
 - Persist raw track genre metadata, normalized track genres, discovered genre nodes, and relationship evidence in SQLite.
 - Add the admin diagnostic endpoint `/api/admin/genre-model` and automated tests for dynamic discovery, broad-tag inference, and protection against bridge-style over-clustering.
-
-# Changelog
 
 ## 0.2.59
 
@@ -71,7 +69,7 @@
 
 ## 0.2.48
 
-- Genre stations read every Navidrome genre on the file. A broad tag is dropped only when that file also has a listed child, such as Rock when Hard Rock is present. A song can be in more than one specific station.
+- A genre station reads every Navidrome genre on the file. A broad tag is dropped only when that file also has a listed child, such as Rock when Hard Rock is present. A song can be in more than one specific station.
 - Artist stations keep that artist's songs as the core. Another artist is fringe only when at least three different songs by the seed artist score 0.55 or better. Rank is no longer treated as a similarity score.
 - Each track stores why it is in the station. That explanation is replaced only when the new stations are saved.
 
@@ -141,14 +139,12 @@
 - A song is not moved into another style because the tag contains a word like "alternative." AudioMuse is used only for songs that have no tag.
 - Era stations use that same file tag. Short decade slices of one tag are combined. A tag with fewer than 40 songs does not get an era station.
 
-
 ## 0.2.34
 
-- A song stays in the style on its file. AudioMuse is only used when that tag is missing. One similar-song group can no longer rename the whole library to Alternative.
+- A song stays in the style on the file. AudioMuse is only used when that tag is blank or junk. One similar-song group can no longer rename the whole library to Alternative.
 - Nu-metal and alternative metal go to Metal. Hip-hop stays Hip-Hop. Punk stays Punk. Indie, including "Alternative en Indie," goes to Indie instead of Alternative. Alternative rock stays Alternative Rock.
 - A style becomes a genre station only when at least 40 songs belong to it.
 - Thin decade slices of the same style are combined until the era station has enough songs. A decade that already has 80 or more stays on its own.
-
 
 ## 0.2.33
 
@@ -240,8 +236,8 @@
 ## 0.2.16
 
 - The large player uses a blurred copy of the cover as its background.
-- Up next shows the following songs under the volume slider. Choosing one plays it.
-- The large volume slider stays centered. Mute sits to its left.
+- The art grows into the center and the screen slides up. The controls under it are larger.
+- The chevron slides it back down. Stop closes it too.
 
 ## 0.2.15
 
@@ -293,7 +289,6 @@
 - Stations are listed in a sidebar under Favorites, Artist Stations, and Genre Stations.
 - A favorited station stays in its own category and is also listed under Favorites.
 - Choosing a station shows its songs on the right. The round play button starts the station. Choosing a song starts playback there.
-- The player uses previous, play/pause, and next. Play is shown while stopped or paused. Pause is shown while a song is playing.
 - The heart on the player favorites the current station. It is an outline until favorited, then filled.
 - The list button opens the radio queue.
 
