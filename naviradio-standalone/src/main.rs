@@ -3042,16 +3042,18 @@ mod tests {
     #[test]
     fn similarity_filter_keeps_the_strongest_eight_even_if_source_order_differs() {
         let mut library = HashSet::from(["seed".to_string()]);
-        let found = (1..=10)
-            .map(|score| {
-                let id = format!("track-{score:02}");
-                library.insert(id.clone());
-                (id, score as f64 / 10.0)
-            })
-            .collect::<Vec<_>>();
+        let mut found = Vec::new();
+        found.push(("too-weak".to_string(), 0.40));
+        library.insert("too-weak".to_string());
+        for n in 0..12 {
+            let id = format!("track-{n:02}");
+            library.insert(id.clone());
+            found.push((id, 0.55 + (n as f64) * 0.03));
+        }
         let kept = keep_strong(found, "seed", &library);
         assert_eq!(kept.len(), 8);
-        assert_eq!(kept[0], ("track-10".to_string(), 1.0));
-        assert_eq!(kept[7], ("track-03".to_string(), 0.3));
+        assert_eq!(kept[0].0, "track-11");
+        assert_eq!(kept[7].0, "track-04");
+        assert!(kept.iter().all(|(id, _)| id != "too-weak"));
     }
 }

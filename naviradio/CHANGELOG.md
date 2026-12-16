@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Persist each track's sonic neighbours during the library scan.
+- Add an admin-only recommendation check at `/api/admin/recommendations/{track_id}`.
+- Genre, era, and artist stations are unchanged. This is not a released version.
+
 ## 0.3.0
 
 - Replace the hardcoded genre parent/child list with a library-discovered relationship graph.
