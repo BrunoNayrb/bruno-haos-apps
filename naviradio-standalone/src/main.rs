@@ -1,5 +1,7 @@
 mod genre_discovery;
+mod recommendation;
 use genre_discovery::{discover_genres, genre_key};
+use recommendation::{build_track_profile, rank_recommendations, TrackProfile};
 
 use axum::{
     body::{Body, Bytes},
@@ -449,6 +451,13 @@ fn init_db(path: &str) -> Connection {
             PRIMARY KEY (track_id, genre_key)
         );
         CREATE INDEX IF NOT EXISTS idx_track_genres_key ON track_genres(genre_key);
+        CREATE TABLE IF NOT EXISTS track_profiles (
+            track_id TEXT PRIMARY KEY,
+            profile_version INTEGER NOT NULL,
+            profile_json TEXT NOT NULL,
+            neighbor_count INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_track_profiles_version ON track_profiles(profile_version);
         CREATE TABLE IF NOT EXISTS genre_nodes (
             genre_key TEXT PRIMARY KEY,
             display_name TEXT NOT NULL,
@@ -1824,6 +1833,12 @@ async fn subsonic_get(
 }
 
 #[derive(Deserialize, Default)]
+struct RecommendationQuery {
+    limit: Option<usize>,
+    max_per_artist: Option<usize>,
+}
+
+#[derive(Deserialize, Default)]
 struct ScanRequest {
     #[serde(default)]
     navidrome_url: String,
@@ -2179,7 +2194,7 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
     let mut scan_tx = ScanTx { conn: &conn, open: true };
     conn.execute("DELETE FROM tracks", [])
         .map_err(|e| format!("Could not clear old tracks: {e}"))?;
-    for table in ["track_metadata", "track_genres", "genre_nodes", "genre_relationships"] {
+    for table in ["track_metadata", "track_genres", "track_profiles", "genre_nodes", "genre_relationships"] {
         conn.execute(&format!("DELETE FROM {table}"), [])
             .map_err(|e| format!("Could not refresh {table}: {e}"))?;
     }
@@ -2244,6 +2259,36 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
             }
         }
     }
+
+    // Persist a compact, versioned similarity fingerprint for every track.
+    // This uses Navidrome's existing sonic-neighbour response; it does not
+    // download audio or run a separate audio/AI model.
+    for track in &all_tracks {
+        let track_genres = track_file_tags
+            .get(&track.0)
+            .map(|items| items.as_slice())
+            .unwrap_or(&[]);
+        let track_neighbors = neighbors
+            .get(&track.0)
+            .map(|items| items.as_slice())
+            .unwrap_or(&[]);
+        let profile = build_track_profile(
+            &track.0,
+            &track.2,
+            track_years.get(&track.0).copied(),
+            track_genres,
+            track_neighbors,
+        );
+        let profile_json = serde_json::to_string(&profile)
+            .map_err(|e| format!("Could not serialize profile for {}: {e}", track.0))?;
+        conn.execute(
+            "INSERT OR REPLACE INTO track_profiles (track_id, profile_version, profile_json, neighbor_count)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![track.0, profile.profile_version, profile_json, profile.neighbors.len()],
+        )
+        .map_err(|e| format!("Could not save similarity profile for {}: {e}", track.0))?;
+    }
+    log_ha(&format!("persisted similarity profiles for {} tracks", all_tracks.len()));
 
     for node in &genre_model.nodes {
         conn.execute(
@@ -2700,6 +2745,90 @@ async fn admin_scan_status(State(state): State<AppState>) -> impl IntoResponse {
     }))
 }
 
+async fn admin_track_recommendations(
+    State(state): State<AppState>,
+    Path(track_id): Path<String>,
+    Query(query): Query<RecommendationQuery>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    if !is_authenticated(&state, &headers) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+
+    let conn = state.db.lock().unwrap();
+    let seed: (String, String) = conn
+        .query_row(
+            "SELECT title, artist FROM tracks WHERE id = ?1",
+            params![track_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .map_err(|_| StatusCode::NOT_FOUND)?;
+
+    let rows = {
+        let mut stmt = conn
+            .prepare("SELECT track_id, profile_json FROM track_profiles")
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    };
+
+    let mut profiles: HashMap<String, TrackProfile> = HashMap::new();
+    for (stored_id, json) in rows {
+        let profile: TrackProfile = serde_json::from_str(&json)
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        if profile.track_id != stored_id {
+            return Err(StatusCode::INTERNAL_SERVER_ERROR);
+        }
+        profiles.insert(stored_id, profile);
+    }
+
+    let limit = query.limit.unwrap_or(20).clamp(1, 100);
+    let max_per_artist = query.max_per_artist.unwrap_or(2).clamp(1, 10);
+    let excluded = HashSet::from([track_id.clone()]);
+    let recommendations = rank_recommendations(
+        &track_id,
+        &profiles,
+        &excluded,
+        limit,
+        max_per_artist,
+    );
+
+    let candidates = recommendations
+        .into_iter()
+        .map(|item| {
+            let (title, artist): (String, String) = conn
+                .query_row(
+                    "SELECT title, artist FROM tracks WHERE id = ?1",
+                    params![item.track_id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .unwrap_or_else(|_| (String::new(), item.artist_key.clone()));
+            serde_json::json!({
+                "track_id": item.track_id,
+                "title": title,
+                "artist": artist,
+                "score": item.score,
+                "direct_score": item.direct_score,
+                "neighborhood_score": item.neighborhood_score,
+                "genre_score": item.genre_score,
+                "reason": item.reason,
+            })
+        })
+        .collect::<Vec<_>>();
+
+    Ok(Json(serde_json::json!({
+        "seed_track_id": track_id,
+        "seed_title": seed.0,
+        "seed_artist": seed.1,
+        "profile_source": recommendation::PROFILE_SOURCE,
+        "profile_version": recommendation::PROFILE_VERSION,
+        "candidate_count": candidates.len(),
+        "candidates": candidates,
+    })))
+}
+
 async fn admin_genre_model(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
@@ -2793,6 +2922,7 @@ fn build_router(state: AppState) -> Router {
             .route("/api/admin/config", get(admin_get_config).post(admin_save_config))
             .route("/api/admin/rescan", post(admin_rescan))
             .route("/api/admin/scan-status", get(admin_scan_status))
+            .route("/api/admin/recommendations/:track_id", get(admin_track_recommendations))
             .route("/api/admin/users", post(admin_add_user))
             .route("/api/admin/users/:username", delete(admin_del_user));
     }
