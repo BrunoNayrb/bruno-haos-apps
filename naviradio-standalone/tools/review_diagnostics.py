@@ -16,6 +16,7 @@ import sys
 DIRECT_WEIGHT = 0.65
 NEIGHBOR_WEIGHT = 0.25
 GENRE_WEIGHT = 0.10
+NEIGHBORHOOD_ONLY_FLOOR = 0.20
 
 DEFAULT_SEEDS = (
     ("Queen", "Bohemian Rhapsody"),
@@ -95,7 +96,7 @@ def rank(seed: dict, tracks: list[dict], maps: dict[str, dict[str, float]],
         direct = direct_similarity(seed_id, seed_neighbors, candidate_id, candidate_neighbors)
         neighborhood = weighted_jaccard(seed_neighbors, candidate_neighbors)
         genre = genre_jaccard(seed_genres, candidate.get("genres") or [])
-        if direct <= 0.0 and neighborhood <= 0.0:
+        if direct <= 0.0 and neighborhood < NEIGHBORHOOD_ONLY_FLOOR:
             continue
         score = max(0.0, min(1.0, DIRECT_WEIGHT * direct
                               + NEIGHBOR_WEIGHT * neighborhood

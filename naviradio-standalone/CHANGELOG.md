@@ -8,7 +8,7 @@
 - Add per-artist result balancing and explainable score components.
 - Add an admin/Ingress-only recommendation diagnostic endpoint.
 - Keep the existing station builder and playback behavior unchanged.
-- Add a local reviewer that ranks a diagnostic export with the Stage 3 scorer.
+- Ignore a trace of shared neighbours. A genre tag can no longer turn that trace into a recommendation.
 
 ## 0.3.0
 

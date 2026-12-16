@@ -154,6 +154,11 @@ fn direct_similarity(left: &TrackProfile, right: &TrackProfile) -> f64 {
     forward.max(reverse).clamp(0.0, 1.0)
 }
 
+/// Shared-neighbour overlap below this cannot create a recommendation on its
+/// own. A direct Navidrome match is unaffected. This stops a genre tag from
+/// turning a trace overlap into a result.
+const NEIGHBORHOOD_ONLY_FLOOR: f64 = 0.20;
+
 fn score_pair(seed: &TrackProfile, candidate: &TrackProfile) -> Option<Recommendation> {
     if seed.track_id == candidate.track_id {
         return None;
@@ -163,9 +168,9 @@ fn score_pair(seed: &TrackProfile, candidate: &TrackProfile) -> Option<Recommend
     let neighborhood_score = weighted_jaccard(seed, candidate);
     let genre_score = genre_jaccard(seed, candidate);
 
-    // A genre tag alone must never create a recommendation. Sonic evidence is
-    // required; genre overlap is only a modest tie-breaker.
-    if direct_score <= 0.0 && neighborhood_score <= 0.0 {
+    // A genre tag alone must never create a recommendation. A trace of shared
+    // neighbours is not sonic evidence either; genre overlap must not promote it.
+    if direct_score <= 0.0 && neighborhood_score < NEIGHBORHOOD_ONLY_FLOOR {
         return None;
     }
 
@@ -304,6 +309,18 @@ mod tests {
         let seed = profile("seed", "seed artist", &["rock"], &[]);
         let candidate = profile("candidate", "other artist", &["rock"], &[("seed", 0.7)]);
         assert_eq!(score_pair(&seed, &candidate).unwrap().direct_score, 0.7);
+    }
+
+    #[test]
+    fn trace_neighbourhood_overlap_never_creates_a_recommendation() {
+        let seed = profile("seed", "seed artist", &["rock"], &[("barely", 0.20)]);
+        let candidate = profile(
+            "candidate",
+            "other artist",
+            &["rock"],
+            &[("barely", 0.05), ("elsewhere", 0.90)],
+        );
+        assert!(score_pair(&seed, &candidate).is_none());
     }
 
     #[test]
