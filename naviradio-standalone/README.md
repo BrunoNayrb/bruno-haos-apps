@@ -14,3 +14,22 @@ the existing add-on packaging path only; this work does not require Docker for
 local development.
 
 See `PRE_AI_ROADMAP.md` for the Stage 2/3 scope and safety boundaries.
+
+## Read-only library diagnostics
+
+To evaluate the recommendation scorer against a real Navidrome library without
+installing this development add-on, run the standard-library-only exporter from
+a machine that can reach Navidrome:
+
+```bash
+python3 tools/export_navidrome_diagnostics.py -o naviradio-diagnostics.json
+```
+
+It prompts for the Navidrome URL, username, and password. The password is
+prompted without echo and is not saved. The exporter only reads album/track
+metadata and `getSonicSimilarTracks` results. It does not access audio files,
+modify Navidrome, or write to the NaviRadio database.
+
+The JSON uses hashed track IDs and contains titles, artists, album names, years,
+genres, and similarity scores. Review it before sharing; music-library metadata
+can still be personal. The exporter has no third-party Python dependencies.
