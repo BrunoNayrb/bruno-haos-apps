@@ -1,0 +1,34 @@
+name: "NaviRadio"
+description: "Standalone auto-generated endless radio stations powered by Navidrome"
+version: "0.3.1"
+slug: "naviradio"
+init: false
+arch:
+  - amd64
+  - aarch64
+startup: application
+boot: auto
+image: "ghcr.io/brunonayrb/haos-naviradio"
+ingress: true
+ingress_port: 8099
+ingress_stream: true
+panel_icon: "mdi:radio"
+panel_title: "NaviRadio"
+ports:
+  8093/tcp: 8093
+ports_description:
+  8093/tcp: "Standalone listener web UI"
+options:
+  navidrome_url: ""
+  navidrome_admin_user: ""
+  navidrome_admin_pass: ""
+  fringe_percentage: 25
+  artist_cooldown: 6
+  min_station_tracks: 10
+schema:
+  navidrome_url: str
+  navidrome_admin_user: str
+  navidrome_admin_pass: password
+  fringe_percentage: "int(0,75)"
+  artist_cooldown: "int(1,25)"
+  min_station_tracks: "int(1,1000)"

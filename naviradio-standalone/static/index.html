@@ -1,0 +1,2349 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NaviRadio</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --panel: #181b22;
+      --card: #1f242d;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --border: #2e3440;
+      --fringe: #10b981;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 16px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .brand { font-size: 1.25rem; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+    .badge {
+      font-size: 0.75rem;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(59, 130, 246, 0.2);
+      color: #60a5fa;
+    }
+    .nav-tabs { display: flex; gap: 10px; }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      padding: 9px 16px;
+      border-radius: 8px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: var(--accent-hover); }
+    button.secondary { background: var(--card); border: 1px solid var(--border); color: var(--text); }
+    .container { display: none; }
+    .login-box {
+      max-width: 380px;
+      margin: 80px auto;
+      background: var(--panel);
+      padding: 28px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+    }
+    .field { margin-bottom: 16px; }
+    .field label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; }
+    .field input {
+      width: 100%;
+      padding: 10px 12px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+    }
+    .app-shell {
+      flex: 1;
+      min-height: 0;
+      display: none;
+      grid-template-columns: 280px 1fr;
+    }
+    .app-shell.visible { display: grid; }
+    .sidebar {
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      overflow-y: auto;
+      padding: 14px 10px 18px;
+    }
+    .side-label {
+      font-size: 0.72rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      padding: 14px 10px 6px;
+      font-weight: 700;
+    }
+    .side-empty { color: var(--muted); font-size: 0.8rem; padding: 4px 12px 8px; }
+    .side-station {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-align: left;
+      background: transparent;
+      color: var(--text);
+      border: none;
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .side-station:hover { background: var(--card); }
+    .side-station.active { background: #243044; color: #fff; }
+    .side-station img {
+      width: 36px;
+      height: 36px;
+      border-radius: 4px;
+      object-fit: cover;
+      background: var(--card);
+      flex-shrink: 0;
+    }
+    .side-station .name {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 0.88rem;
+    }
+    button.side-heart {
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      margin-left: auto;
+      background: transparent;
+      color: var(--muted);
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    button.side-heart:hover { background: transparent; color: #fb7185; }
+    button.side-heart.faved { color: #fb7185; }
+    button.song-heart {
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      background: transparent;
+      color: var(--muted);
+      border: none;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    button.song-heart:hover, button.song-heart.faved { color: #fb7185; }
+    button.song-heart:hover, button.song-heart:active { background: transparent; }
+    button.song-heart[hidden] { display: none; }
+    button.song-heart.lg { width: 28px; height: 28px; }
+    button.song-heart.lg svg { width: 24px; height: 24px; }
+    .t-title-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+    .fav-pop {
+      position: fixed;
+      z-index: 80;
+      width: 340px;
+      max-height: 360px;
+      overflow: auto;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      box-shadow: 0 16px 40px rgba(0,0,0,0.45);
+    }
+    .fav-pop.hidden { display: none; }
+    .fav-pop-head { display: flex; justify-content: flex-start; margin-bottom: 8px; }
+    button.fav-word {
+      background: transparent;
+      border: 1px solid #a78bfa;
+      color: #a78bfa;
+      font-family: inherit;
+      font-size: 0.85rem;
+      font-weight: 650;
+      line-height: 1.2;
+      cursor: pointer;
+      border-radius: 8px;
+      padding: 6px 12px;
+      transition: background 0.12s ease, color 0.12s ease, transform 0.08s ease;
+    }
+    button.fav-word:hover { background: #a78bfa; color: #1a1028; }
+    button.fav-word:active { background: #7c3aed; color: #fff; transform: translateY(1px); }
+    .fav-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+    .fav-row input {
+      flex: 1;
+      min-width: 0;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      padding: 6px 8px;
+    }
+    .fav-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    button.fav-pencil {
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      background: transparent;
+      color: var(--muted);
+      border: none;
+      display: grid;
+      place-items: center;
+    }
+    button.fav-pencil:hover { color: var(--text); }
+    .fav-add { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
+    .main-pane { overflow-y: auto; padding: 22px 28px 28px; }
+    .admin-panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 28px;
+    }
+    .admin-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    @media (max-width: 860px) {
+      .app-shell.visible { grid-template-columns: 1fr; }
+      .sidebar { max-height: 240px; border-right: none; border-bottom: 1px solid var(--border); }
+      .admin-grid { grid-template-columns: 1fr; }
+    }
+    .station-hero { display: flex; gap: 22px; align-items: flex-end; margin-bottom: 22px; }
+    .hero-cover {
+      width: 168px;
+      height: 168px;
+      border-radius: 8px;
+      object-fit: cover;
+      background: var(--card);
+      box-shadow: 0 12px 30px rgba(0,0,0,0.35);
+      flex-shrink: 0;
+    }
+    .hero-art { position: relative; width: 168px; height: 168px; flex-shrink: 0; }
+    .art-icon { overflow: hidden; background: #11141a; }
+    .art-icon.side { width: 36px; height: 36px; border-radius: 4px; flex-shrink: 0; }
+    .art-icon.hero { width: 168px; height: 168px; border-radius: 8px; box-shadow: 0 12px 30px rgba(0,0,0,0.35); }
+    .art-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .art-icon.collage { display: grid; }
+    .art-icon.collage.n1 { grid-template: 1fr / 1fr; }
+    .art-icon.collage.n2 { grid-template: 1fr / 1fr 1fr; }
+    .art-icon.collage.n3 { grid-template: 1fr 1fr / 1fr 1fr; }
+    .art-icon.collage.n3 img:first-child { grid-row: span 2; }
+    .art-icon.collage.n4 { grid-template: 1fr 1fr / 1fr 1fr; }
+    .art-icon.collage.n5, .art-icon.collage.n6 { grid-template: 1fr 1fr / 1fr 1fr 1fr; }
+    button.hero-pencil {
+      position: absolute;
+      right: 6px;
+      bottom: 4px;
+      width: auto;
+      height: auto;
+      margin: 0;
+      padding: 2px;
+      border: none;
+      border-radius: 0;
+      background: transparent;
+      box-shadow: none;
+      line-height: 0;
+      cursor: pointer;
+    }
+    button.hero-pencil:hover,
+    button.hero-pencil:active {
+      background: transparent;
+      box-shadow: none;
+    }
+    button.hero-pencil:hover { transform: scale(1.08); }
+    button.hero-pencil:active { transform: scale(0.96); }
+    .icon-edit {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      background: rgba(0, 0, 0, 0.62);
+      display: grid;
+      place-items: center;
+      padding: 20px;
+    }
+    .icon-edit.hidden { display: none; }
+    .icon-edit-card {
+      width: min(420px, 100%);
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+    }
+    .icon-edit-card h3 { margin-bottom: 6px; }
+    .icon-hint { color: var(--muted); font-size: 0.85rem; margin-bottom: 12px; }
+    .icon-stage {
+      width: 280px;
+      height: 280px;
+      margin: 14px auto;
+      overflow: hidden;
+      position: relative;
+      background: #0b0d11;
+      border-radius: 8px;
+      cursor: grab;
+      touch-action: none;
+    }
+    .icon-stage img { position: absolute; max-width: none; user-select: none; pointer-events: none; }
+    .icon-edit-card label { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 0.85rem; }
+    .icon-edit-card input[type="range"] { flex: 1; }
+    .icon-edit-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    .icon-edit-actions button {
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text);
+      border-radius: 8px;
+      padding: 8px 12px;
+      cursor: pointer;
+    }
+    .icon-edit-actions button:hover { background: var(--card); }
+    .icon-edit-actions button:active { transform: translateY(1px); }
+    .icon-edit-actions .primary { border-color: #a78bfa; color: #a78bfa; }
+    .icon-edit-actions .primary:hover { background: #a78bfa; color: #1a1028; }
+    .eyebrow { color: var(--muted); font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 6px; }
+    .station-hero h1 { font-size: 2rem; line-height: 1.1; margin-bottom: 8px; }
+    .station-hero p { color: var(--muted); max-width: 640px; }
+    .hero-actions { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
+    button.play-big, button.text-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    button.play-big {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      padding: 0;
+      background: var(--accent);
+    }
+    button.play-big:hover { background: var(--accent-hover); }
+    button.text-btn {
+      gap: 8px;
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 8px 14px;
+    }
+    button.text-btn:hover { background: var(--card); }
+    .track-head, .track-row {
+      display: grid;
+      grid-template-columns: 36px 1.4fr 1fr 1fr 56px;
+      gap: 12px;
+      align-items: center;
+      padding: 8px 10px;
+    }
+    .track-head { color: var(--muted); font-size: 0.75rem; border-bottom: 1px solid var(--border); }
+    .track-row { border-radius: 6px; cursor: pointer; }
+    .track-row:hover { background: var(--card); }
+    .track-row.current { background: #243044; }
+    .track-row.current .t-title { color: #60a5fa; }
+    .t-title, .t-artist, .t-album { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .t-title { display: flex; align-items: center; gap: 8px; }
+    .t-why { display: block; margin-top: 2px; font-size: 11px; color: #8b93a7; }
+    .t-num, .t-time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 0.85rem; }
+    .empty-main { color: var(--muted); margin-top: 48px; }
+    .player-bar {
+      position: relative;
+      height: 92px;
+      background: #13161c;
+      border-top: 1px solid var(--border);
+      padding: 0 20px;
+      display: none;
+      align-items: center;
+      z-index: 50;
+    }
+    .player-bar.visible { display: grid; grid-template-columns: minmax(180px, 1fr) auto minmax(180px, 1fr); }
+    .player-progress {
+      position: absolute;
+      left: 0; right: 0; top: 0;
+      height: 4px;
+      background: #2a3140;
+      cursor: pointer;
+    }
+    .player-progress span {
+      display: block;
+      height: 100%;
+      width: 0;
+      background: var(--accent);
+    }
+    .now-playing { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .now-playing img { width: 56px; height: 56px; border-radius: 8px; object-fit: cover; background: var(--card); }
+    .now-playing img[src]:not([src=""]) { cursor: pointer; }
+    .now-playing img[src]:not([src=""]):hover { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .now-playing img:not([src]), .now-playing img[src=""] { display: none; }
+    .track-meta { min-width: 0; overflow: hidden; }
+    .track-meta h4 {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.92rem;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    #npTitle, #nowTitle {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .track-meta span { font-size: 0.8rem; color: var(--muted); }
+    .fringe-pill {
+      display: inline-block;
+      flex-shrink: 0;
+      font-size: 0.68rem;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: rgba(16, 185, 129, 0.2);
+      color: var(--fringe);
+      margin-left: 6px;
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: #1b2029;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 8px;
+    }
+    .player-tools { display: flex; justify-content: flex-end; align-items: center; gap: 2px; }
+    .transport { position: relative; display: flex; align-items: center; justify-content: center; }
+    .volume-group {
+      position: absolute;
+      left: calc(100% + 14px);
+      top: 50%;
+      transform: translateY(-50%);
+      display: flex;
+      align-items: center;
+      gap: 2px;
+    }
+    .volume { display: flex; align-items: center; width: 112px; }
+    input.volume-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 4px;
+      margin: 0;
+      border-radius: 999px;
+      background: #2a3140;
+      outline: none;
+      cursor: pointer;
+    }
+    input.volume-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #fff;
+      border: 0;
+      cursor: pointer;
+    }
+    input.volume-slider::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #fff;
+      border: 0;
+      cursor: pointer;
+    }
+    button.icon-btn {
+      background: transparent;
+      color: var(--muted);
+      width: 36px;
+      height: 36px;
+      padding: 0;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+    }
+    button.icon-btn:hover { background: #2a3140; color: var(--text); }
+    button.icon-btn.faved { color: #fb7185; }
+    button.icon-btn.on { color: #60a5fa; }
+    button.play-btn {
+      width: 40px;
+      height: 40px;
+      min-width: 40px;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      background: #fff;
+      color: #111827;
+      margin: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 0;
+      flex-shrink: 0;
+    }
+    button.play-btn:hover { background: #fff; }
+    button.play-btn svg { width: 18px; height: 18px; display: block; }
+    button.play-btn svg.play-glyph { width: 16px; height: 18px; margin-left: 3px; }
+    .queue-panel {
+      position: fixed;
+      right: 16px;
+      bottom: 96px;
+      width: min(380px, calc(100vw - 32px));
+      max-height: 55vh;
+      overflow: auto;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: 0 16px 40px rgba(0,0,0,0.45);
+      z-index: 60;
+      padding: 14px;
+    }
+    .queue-panel h3 { font-size: 0.95rem; margin-bottom: 10px; }
+    .q-row { padding: 8px 6px; border-radius: 6px; }
+    .q-row.current { background: #243044; }
+    .q-row strong { display: block; font-size: 0.88rem; }
+    .q-row span { color: var(--muted); font-size: 0.78rem; }
+    .now-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 70;
+      background: radial-gradient(ellipse at top, #243044 0%, #0f1115 58%);
+      transform: translateY(100%);
+      transition: transform 0.52s cubic-bezier(0.22, 0.8, 0.24, 1);
+      pointer-events: none;
+      overflow: hidden;
+    }
+    .now-screen.open { transform: translateY(0); pointer-events: auto; }
+    .now-bg {
+      position: absolute;
+      left: -20%;
+      top: -20%;
+      width: 140%;
+      height: 140%;
+      object-fit: cover;
+      filter: blur(70px) brightness(0.4) saturate(1.45);
+      pointer-events: none;
+      z-index: 0;
+    }
+    .now-bg:not([src]), .now-bg[src=""] { opacity: 0; }
+    .now-veil {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(to bottom, rgba(15, 17, 21, 0.2), rgba(15, 17, 21, 0.78));
+      pointer-events: none;
+      z-index: 0;
+    }
+    button.now-close {
+      position: absolute;
+      z-index: 1;
+      top: 16px;
+      left: 50%;
+      width: 52px;
+      height: 40px;
+      margin-left: -26px;
+      padding: 0;
+      background: transparent;
+      color: var(--muted);
+      border-radius: 999px;
+    }
+    button.now-close:hover { background: transparent; color: var(--text); }
+    .now-art {
+      position: absolute;
+      z-index: 1;
+      top: 78px;
+      left: 50%;
+      width: min(380px, 42vh, calc(100vw - 96px));
+      height: min(380px, 42vh, calc(100vw - 96px));
+      margin-left: calc(min(380px, 42vh, calc(100vw - 96px)) / -2);
+      border-radius: 12px;
+      object-fit: cover;
+      background: var(--card);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+      opacity: 0;
+    }
+    .now-art.settled { opacity: 1; }
+    .now-controls {
+      position: absolute;
+      z-index: 1;
+      left: 0;
+      right: 0;
+      top: calc(78px + min(380px, 42vh, calc(100vw - 96px)) + 28px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 18px;
+      padding: 0 24px;
+      opacity: 0;
+      transform: translateY(18px);
+      transition: opacity 0.4s ease 0.14s, transform 0.5s cubic-bezier(0.22, 0.8, 0.24, 1) 0.1s;
+    }
+    .now-screen.open .now-controls { opacity: 1; transform: none; }
+    .now-copy { text-align: center; max-width: min(640px, 100%); }
+    .now-copy h2 {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      max-width: 100%;
+      font-size: 1.55rem;
+      line-height: 1.2;
+    }
+    .now-copy p { color: var(--muted); margin-top: 6px; }
+    .now-progress {
+      width: min(420px, 100%);
+      height: 4px;
+      border-radius: 999px;
+      background: #2a3140;
+      cursor: pointer;
+    }
+    .now-progress span { display: block; height: 100%; width: 0; background: var(--accent); border-radius: inherit; }
+    .now-transport { display: flex; align-items: center; justify-content: center; gap: 16px; width: 100%; }
+    .now-volume-group {
+      position: relative;
+      width: min(460px, 100%);
+      height: 58px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .now-volume-group .now-icon {
+      position: absolute;
+      left: calc(50% - min(110px, 28vw) - 66px);
+      top: 0;
+    }
+    .now-volume { width: min(220px, 56vw); }
+    .up-next { width: min(760px, 100%); margin-top: 6px; }
+    .up-next h3 {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.72rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      font-weight: 600;
+      margin-bottom: 12px;
+    }
+    .up-row { display: flex; justify-content: center; gap: 16px; }
+    .up-next.empty { display: none; }
+    button.up-card {
+      width: 132px;
+      padding: 0;
+      background: transparent;
+      color: var(--text);
+      text-align: left;
+      border-radius: 8px;
+    }
+    button.up-card:hover { background: transparent; }
+    button.up-card img {
+      width: 132px;
+      height: 132px;
+      object-fit: cover;
+      border-radius: 8px;
+      display: block;
+      margin-bottom: 8px;
+      background: rgba(0, 0, 0, 0.25);
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+    }
+    button.up-card strong, button.up-card span {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    button.up-card strong { font-size: 0.82rem; }
+    button.up-card span { color: var(--muted); font-size: 0.74rem; font-weight: 500; margin-top: 2px; }
+    button.now-icon {
+      width: 58px;
+      height: 58px;
+      padding: 0;
+      border-radius: 50%;
+      background: transparent;
+      color: var(--text);
+      display: grid;
+      place-items: center;
+    }
+    button.now-icon:hover { background: #243044; }
+    button.now-icon svg { width: 30px; height: 30px; }
+    button.now-icon.on { color: #60a5fa; }
+    button.now-play {
+      width: 78px;
+      height: 78px;
+      min-width: 78px;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      background: #fff;
+      color: #111827;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 0;
+    }
+    button.now-play:hover { background: #fff; }
+    button.now-play svg { width: 32px; height: 32px; display: block; }
+    button.now-play svg.play-glyph { width: 30px; height: 34px; margin-left: 4px; }
+    .art-flyer {
+      position: fixed;
+      z-index: 80;
+      object-fit: cover;
+      border-radius: 10px;
+      pointer-events: none;
+      opacity: 0;
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.4);
+    }
+    .art-flyer.show { opacity: 1; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>📻 NaviRadio</span>
+      <span id="modeBadge" class="badge hidden">HAOS Admin</span>
+    </div>
+    <div class="nav-tabs">
+      <button id="toggleAdminBtn" class="secondary hidden" onclick="toggleAdminView()">Admin Settings</button>
+      <button id="logoutBtn" class="secondary hidden" onclick="logout()">Log Out</button>
+    </div>
+  </header>
+
+  <div id="loginView" class="login-box hidden">
+    <h2 style="margin-bottom: 6px;">Sign In</h2>
+    <p style="color: var(--muted); font-size: 0.85rem; margin-bottom: 20px;">
+      Use your Navidrome login or a NaviRadio listener account.
+    </p>
+    <div class="field">
+      <label>Username</label>
+      <input type="text" id="loginUser" autocomplete="username" />
+    </div>
+    <div class="field">
+      <label>Password</label>
+      <input type="password" id="loginPass" autocomplete="current-password" onkeydown="if(event.key==='Enter') doLogin()" />
+    </div>
+    <p id="loginErr" style="color: #ef4444; font-size: 0.85rem; margin-bottom: 12px;"></p>
+    <button style="width: 100%;" onclick="doLogin()">Tune In</button>
+  </div>
+
+  <div id="appShell" class="app-shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="main-pane" id="mainPane">
+      <div id="adminView" class="admin-panel hidden">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:18px;">
+          <h2>HAOS Radio Administration</h2>
+          <button onclick="triggerRescan()" id="rescanBtn">Rescan Navidrome & Rebuild Stations</button>
+        </div>
+        <p id="scanStatus" style="color: #60a5fa; font-size: 0.88rem; margin-bottom: 16px;"></p>
+
+        <div class="admin-grid">
+          <div>
+            <div class="field">
+              <label>Navidrome Server URL</label>
+              <input type="text" id="cfgUrl" placeholder="https://navidrome.example:4533" />
+            </div>
+            <div class="field">
+              <label>Navidrome Service Username</label>
+              <input type="text" id="cfgUser" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label>Navidrome Service Password</label>
+              <input type="password" id="cfgPass" autocomplete="new-password" placeholder="Required for the scan. Not the listener sign-in." />
+              <p style="color:var(--muted); font-size:0.78rem; margin-top:6px;">The scan uses these two fields. Signing in at the top does not.</p>
+            </div>
+            <div class="field">
+              <label>
+                <input type="checkbox" id="cfgAllowNdAuth" style="width:auto; margin-right:6px;" />
+                Allow users to log in with their Navidrome account
+              </label>
+            </div>
+          </div>
+
+          <div>
+            <div class="field">
+              <label>Fringe Artist Bleed % (0 = Strict Genre, 25–40 = Include Crossover)</label>
+              <input type="number" id="cfgFringe" min="0" max="75" />
+            </div>
+            <div class="field">
+              <label>Artist Repeat Cooldown (Tracks between same artist)</label>
+              <input type="number" id="cfgCooldown" min="1" max="25" />
+            </div>
+            <div class="field">
+              <label>Minimum songs for a genre or era station</label>
+              <input type="number" id="cfgMinTracks" min="1" max="1000" />
+            </div>
+            <div class="field">
+              <label>Navidrome Libraries / Folders</label>
+              <div id="folderCheckboxes" style="font-size:0.85rem; color:var(--muted);"></div>
+            </div>
+          </div>
+        </div>
+        <button onclick="saveAdminConfig()">Save Settings</button>
+
+        <hr style="border-color: var(--border); margin: 24px 0;" />
+        <h3 style="margin-bottom: 12px;">Fallback Local Listener Accounts</h3>
+        <div style="display:flex; gap:10px; max-width:500px; margin-bottom:14px;">
+          <input type="text" id="newLocalUser" placeholder="Username" style="padding:8px; background:var(--card); border:1px solid var(--border); color:#fff; border-radius:6px;" />
+          <input type="password" id="newLocalPass" placeholder="Password" style="padding:8px; background:var(--card); border:1px solid var(--border); color:#fff; border-radius:6px;" />
+          <button onclick="addLocalUser()">Add User</button>
+        </div>
+        <div id="localUserList" style="display:flex; gap:8px; flex-wrap:wrap;"></div>
+      </div>
+      <div id="detail"></div>
+    </main>
+  </div>
+
+  <div id="iconEdit" class="icon-edit hidden">
+    <div class="icon-edit-card">
+      <h3>Change icon</h3>
+      <p class="icon-hint">Choose an image. Drag it to move, then zoom, fit, or fill the frame.</p>
+      <input id="iconFile" type="file" accept="image/*" />
+      <div id="iconStage" class="icon-stage"></div>
+      <label>Zoom <input id="iconZoom" type="range" min="0.2" max="3" step="0.01" value="1" /></label>
+      <div class="icon-edit-actions">
+        <button type="button" id="iconReset">Fill</button>
+        <button type="button" id="iconFit">Fit</button>
+        <button type="button" id="iconAlbum">Use album covers</button>
+        <button type="button" id="iconCancel">Cancel</button>
+        <button type="button" class="primary" id="iconSave">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="favPop" class="fav-pop hidden"></div>
+
+  <div id="queuePanel" class="queue-panel hidden">
+    <h3>Radio queue</h3>
+    <div id="queueList"></div>
+  </div>
+
+  <div id="playerBar" class="player-bar">
+    <div class="player-progress" id="progress"><span id="progressFill"></span></div>
+    <div class="now-playing">
+      <img id="npCover" alt="" />
+      <div class="track-meta">
+        <h4><span id="npTitle">Nothing playing</span> <button type="button" id="npHeart" class="song-heart" title="Add to a favorites list" hidden></button> <span id="npFringe" class="fringe-pill hidden">Fringe</span></h4>
+        <span id="npArtist"></span>
+      </div>
+    </div>
+    <div class="transport">
+      <div class="controls">
+        <button class="icon-btn" id="stopBtn" title="Stop"></button>
+        <button class="icon-btn" id="prevBtn" title="Previous"></button>
+        <button class="play-btn" id="playPauseBtn" title="Play"></button>
+        <button class="icon-btn" id="nextBtn" title="Next"></button>
+        <button class="icon-btn on" id="shuffleBtn" title="Shuffle"></button>
+        <button class="icon-btn on" id="repeatBtn" title="Repeat station"></button>
+      </div>
+      <div class="volume-group">
+        <button class="icon-btn" id="muteBtn" title="Mute"></button>
+        <label class="volume">
+          <input class="volume-slider" id="volume" type="range" min="0" max="100" value="80" aria-label="Volume" />
+        </label>
+      </div>
+    </div>
+    <div class="player-tools">
+      <button class="icon-btn" id="favBtn" title="Favorite station" hidden></button>
+      <button class="icon-btn" id="queueBtn" title="Radio queue"></button>
+    </div>
+    <audio id="audioEl" preload="auto"></audio>
+  </div>
+
+  <div id="nowScreen" class="now-screen" aria-hidden="true">
+    <img id="nowBg" class="now-bg" alt="" />
+    <div class="now-veil"></div>
+    <button class="now-close" id="nowClose" title="Close player"></button>
+    <img id="nowArt" class="now-art" alt="" />
+    <div class="now-controls">
+      <div class="now-copy">
+        <h2><span id="nowTitle"></span> <button type="button" id="nowHeart" class="song-heart lg" title="Add to a favorites list" hidden></button></h2>
+        <p id="nowArtist"></p>
+      </div>
+      <div class="now-progress" id="nowProgress"><span id="nowProgressFill"></span></div>
+      <div class="now-transport">
+        <button class="now-icon" id="nowStop" title="Stop"></button>
+        <button class="now-icon" id="nowPrev" title="Previous"></button>
+        <button class="now-play" id="nowPlay" title="Play"></button>
+        <button class="now-icon" id="nowNext" title="Next"></button>
+        <button class="now-icon" id="nowShuffle" title="Shuffle"></button>
+        <button class="now-icon on" id="nowRepeat" title="Repeat station"></button>
+      </div>
+      <div class="now-volume-group">
+        <button class="now-icon" id="nowMute" title="Mute"></button>
+        <label class="volume now-volume">
+          <input class="volume-slider" id="nowVolume" type="range" min="0" max="100" value="80" aria-label="Volume" />
+        </label>
+      </div>
+      <div class="up-next empty" id="upNextWrap">
+        <h3>Up next</h3>
+        <div class="up-row" id="upNext"></div>
+      </div>
+    </div>
+  </div>
+  <img id="artFlyer" class="art-flyer" alt="" />
+
+  <script>
+    let authToken = localStorage.getItem('naviradio_token') || '';
+    let isAdmin = false;
+    let stations = [];
+    let stationTracks = [];
+    let stationReasons = {};
+    let favoriteLists = [];
+    let favoriteTrackIds = new Set();
+    let favoriteCounts = {};
+    let activeListId = null;
+    let favTrack = null;
+    let favCreating = false;
+    let favEditingId = null;
+    const iconStamp = {};
+    const iconEdit = { id: null, img: null, zoom: 1, x: 0, y: 0, drag: null };
+    let activeStationId = null;
+    let queue = [];
+    let history = [];
+    let current = null;
+    let recentArtists = [];
+    let recentTracks = [];
+    let queueOpen = false;
+    let shuffleOn = true;
+    let repeatOn = localStorage.getItem('naviradio_repeat') !== '0';
+    let savedVolume = Number(localStorage.getItem('naviradio_volume'));
+    if (!Number.isFinite(savedVolume)) savedVolume = 80;
+    let muted = localStorage.getItem('naviradio_muted') === '1';
+    const audio = document.getElementById('audioEl');
+
+    const svgPrev = '<svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M6 5h2.2v14H6zM19.5 5.5v13l-9.2-6.5z"/></svg>';
+    const svgNext = '<svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M15.8 5h2.2v14h-2.2zM4.5 5.5l9.2 6.5-9.2 6.5z"/></svg>';
+    const svgPlay = '<svg class="play-glyph" viewBox="8 5 12 14" width="16" height="18"><path fill="currentColor" d="M8 5v14l12-7z"/></svg>';
+    const svgPause = '<svg viewBox="5 5 14 14" width="16" height="16"><path fill="currentColor" d="M5 5h4.5v14H5zM14.5 5H19v14h-4.5z"/></svg>';
+    const svgStop = '<svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M6 6h12v12H6z"/></svg>';
+    const svgList = '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M4 6h16v2H4zm0 5h16v2H4zm0 5h10v2H4z"/></svg>';
+    const svgShuffle = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>';
+    const svgRepeat = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>';
+    const svgVol = '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M4 9h3.2L12 5.2v13.6L7.2 15H4z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M16 9.2a3.6 3.6 0 0 1 0 5.6M18.4 6.6a7 7 0 0 1 0 10.8"/></svg>';
+    const svgVolMute = '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M4 9h3.2L12 5.2v13.6L7.2 15H4z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M16 9.5l5 5M21 9.5l-5 5"/></svg>';
+    const svgDown = '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>';
+    let nowOpen = false;
+    let flyerToken = 0;
+    function svgHeart(filled) {
+      if (filled) {
+        return '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M12 20s-7-4.35-7-9.1A3.9 3.9 0 0 1 12 8a3.9 3.9 0 0 1 7 2.9C19 15.65 12 20 12 20z"/></svg>';
+      }
+      return '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M12 19.2S5.5 15.1 5.5 10.7A3.6 3.6 0 0 1 12 8.2a3.6 3.6 0 0 1 6.5 2.5c0 4.4-6.5 8.5-6.5 8.5z"/></svg>';
+    }
+
+    document.getElementById('prevBtn').innerHTML = svgPrev;
+    document.getElementById('stopBtn').innerHTML = svgStop;
+    document.getElementById('nextBtn').innerHTML = svgNext;
+    document.getElementById('shuffleBtn').innerHTML = svgShuffle;
+    document.getElementById('repeatBtn').innerHTML = svgRepeat;
+    document.getElementById('muteBtn').innerHTML = svgVol;
+    document.getElementById('queueBtn').innerHTML = svgList;
+    document.getElementById('playPauseBtn').innerHTML = svgPlay;
+    document.getElementById('npHeart').onclick = onPlayerHeart;
+    document.getElementById('nowHeart').onclick = onPlayerHeart;
+    document.getElementById('prevBtn').onclick = playPrevious;
+    document.getElementById('stopBtn').onclick = stopPlayback;
+    document.getElementById('nextBtn').onclick = () => playNext();
+    document.getElementById('shuffleBtn').onclick = toggleShuffle;
+    document.getElementById('repeatBtn').onclick = toggleRepeat;
+    document.getElementById('muteBtn').onclick = toggleMute;
+    document.getElementById('nowClose').innerHTML = svgDown;
+    document.getElementById('nowPrev').innerHTML = svgPrev;
+    document.getElementById('nowStop').innerHTML = svgStop;
+    document.getElementById('nowNext').innerHTML = svgNext;
+    document.getElementById('nowShuffle').innerHTML = svgShuffle;
+    document.getElementById('nowRepeat').innerHTML = svgRepeat;
+    document.getElementById('nowMute').innerHTML = svgVol;
+    document.getElementById('nowPlay').innerHTML = svgPlay;
+    document.getElementById('nowClose').onclick = closeNowPlaying;
+    document.getElementById('nowPrev').onclick = playPrevious;
+    document.getElementById('nowStop').onclick = stopPlayback;
+    document.getElementById('nowNext').onclick = () => playNext();
+    document.getElementById('nowShuffle').onclick = toggleShuffle;
+    document.getElementById('nowRepeat').onclick = toggleRepeat;
+    document.getElementById('nowMute').onclick = toggleMute;
+    document.getElementById('nowPlay').onclick = togglePlay;
+    document.getElementById('nowVolume').oninput = (event) => setVolume(event.target.value);
+    document.getElementById('volume').oninput = (event) => setVolume(event.target.value);
+    document.getElementById('nowProgress').onclick = seekAudio;
+    document.getElementById('npCover').onclick = () => { if (current) openNowPlaying(); };
+    document.getElementById('playPauseBtn').onclick = togglePlay;
+    document.getElementById('queueBtn').onclick = toggleQueuePanel;
+    document.getElementById('progress').onclick = seekAudio;
+
+    audio.addEventListener('ended', () => playNext());
+    audio.addEventListener('error', () => setTimeout(playNext, 800));
+    audio.addEventListener('play', syncPlayIcon);
+    audio.addEventListener('pause', syncPlayIcon);
+    audio.addEventListener('timeupdate', updateProgress);
+    applyVolume();
+    syncRepeatIcon();
+
+    function paintVolume(slider) {
+      const value = Number(slider.value);
+      slider.style.background = 'linear-gradient(to right, var(--accent) ' + value + '%, #2a3140 ' + value + '%)';
+    }
+
+    function applyVolume() {
+      const level = muted ? 0 : savedVolume / 100;
+      audio.volume = level;
+      ['volume', 'nowVolume'].forEach(id => {
+        const slider = document.getElementById(id);
+        slider.value = String(savedVolume);
+        paintVolume(slider);
+      });
+      const silent = muted || savedVolume === 0;
+      ['muteBtn', 'nowMute'].forEach(id => {
+        const btn = document.getElementById(id);
+        btn.innerHTML = silent ? svgVolMute : svgVol;
+        btn.classList.toggle('on', silent);
+        btn.title = silent ? 'Unmute' : 'Mute';
+      });
+    }
+
+    function toggleMute() {
+      if (muted || savedVolume === 0) {
+        muted = false;
+        if (savedVolume === 0) savedVolume = 80;
+      } else {
+        muted = true;
+      }
+      localStorage.setItem('naviradio_volume', String(savedVolume));
+      localStorage.setItem('naviradio_muted', muted ? '1' : '0');
+      applyVolume();
+    }
+
+    function setVolume(value) {
+      savedVolume = Math.max(0, Math.min(100, Number(value) || 0));
+      muted = savedVolume === 0;
+      localStorage.setItem('naviradio_volume', String(savedVolume));
+      localStorage.setItem('naviradio_muted', muted ? '1' : '0');
+      applyVolume();
+    }
+
+    function apiHeaders() {
+      const h = { 'Content-Type': 'application/json' };
+      if (authToken) h['Authorization'] = 'Bearer ' + authToken;
+      return h;
+    }
+
+    async function init() {
+      const res = await fetch('api/context', { headers: apiHeaders() });
+      const ctx = await res.json();
+      isAdmin = ctx.is_admin;
+
+      if (isAdmin) {
+        document.getElementById('modeBadge').classList.remove('hidden');
+        document.getElementById('toggleAdminBtn').classList.remove('hidden');
+        document.getElementById('appShell').classList.add('visible');
+        await loadAdminConfig();
+        pollScan();
+        await loadStations();
+        if (ctx.station_count === 0) {
+          document.getElementById('adminView').classList.remove('hidden');
+        }
+      } else if (ctx.authenticated) {
+        document.getElementById('logoutBtn').classList.remove('hidden');
+        document.getElementById('appShell').classList.add('visible');
+        await loadStations();
+      } else {
+        document.getElementById('loginView').classList.remove('hidden');
+      }
+    }
+
+    async function doLogin() {
+      const username = document.getElementById('loginUser').value;
+      const password = document.getElementById('loginPass').value;
+      const res = await fetch('api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        authToken = data.token;
+        localStorage.setItem('naviradio_token', authToken);
+        document.getElementById('loginView').classList.add('hidden');
+        document.getElementById('logoutBtn').classList.remove('hidden');
+        document.getElementById('appShell').classList.add('visible');
+        await loadStations();
+      } else {
+        document.getElementById('loginErr').textContent = '';
+        const text = await res.text();
+        document.getElementById('loginErr').textContent = text || 'Invalid login credentials.';
+      }
+    }
+
+    async function logout() {
+      await fetch('api/logout', { method: 'POST', headers: apiHeaders() });
+      localStorage.removeItem('naviradio_token');
+      authToken = '';
+      audio.pause();
+      location.reload();
+    }
+
+    function toggleAdminView() {
+      const view = document.getElementById('adminView');
+      view.classList.toggle('hidden');
+      if (!view.classList.contains('hidden')) pollScan();
+    }
+
+    function stationGroup(st) {
+      if (st.category === 'Favorites') return 'Favorites';
+      if (st.category === 'Unsorted') return 'Not in a Station';
+      if (st.category === 'Artist Stations') return 'Artist Stations';
+      if (st.category === 'Era Stations' || st.category === 'Decade Stations') return 'Era Stations';
+      return 'Genre Stations';
+    }
+
+    function fmtTime(sec) {
+      sec = Number(sec) || 0;
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return m + ':' + String(s).padStart(2, '0');
+    }
+
+    function activeStation() {
+      if (activeListId) {
+        const list = favoriteLists.find(item => item.id === activeListId);
+        if (!list) return null;
+        return {
+          id: list.id,
+          name: list.name,
+          category: 'Favorites',
+          description: '',
+          cover_id: (list.cover_ids && list.cover_ids[0]) || list.cover_id || '',
+          cover_ids: list.cover_ids || [],
+          custom_icon: !!list.custom_icon,
+          is_favorite: false
+        };
+      }
+      return stations.find(s => s.id === activeStationId) || null;
+    }
+
+    async function loadFavorites() {
+      const res = await fetch('api/favorites', { headers: apiHeaders() });
+      if (!res.ok) return;
+      const data = await res.json();
+      favoriteLists = data.lists || [];
+      favoriteTrackIds = new Set(data.track_ids || []);
+      Object.keys(favoriteCounts).forEach(key => delete favoriteCounts[key]);
+      Object.assign(favoriteCounts, data.counts || {});
+    }
+
+    async function loadStations() {
+      const res = await fetch('api/stations', { headers: apiHeaders() });
+      if (!res.ok) return;
+      stations = await res.json();
+      await loadFavorites();
+      renderSidebar();
+      if (!activeStationId && !activeListId) renderDetail();
+      else if (activeListId) await loadFavoriteTracks();
+    }
+
+    function makeIcon(entity, size) {
+      const node = document.createElement('div');
+      node.className = 'art-icon ' + size;
+      if (entity.custom_icon) {
+        const img = document.createElement('img');
+        img.alt = '';
+        img.src = 'api/icons/' + encodeURIComponent(entity.id) + '?v=' + (iconStamp[entity.id] || '1');
+        node.appendChild(img);
+        return node;
+      }
+      const ids = (entity.cover_ids && entity.cover_ids.length)
+        ? entity.cover_ids.slice(0, 6)
+        : (entity.cover_id ? [entity.cover_id] : []);
+      node.classList.add('collage', 'n' + Math.max(1, ids.length));
+      ids.forEach(id => {
+        const img = document.createElement('img');
+        img.alt = '';
+        img.src = 'api/cover/' + encodeURIComponent(id);
+        node.appendChild(img);
+      });
+      return node;
+    }
+
+    function eraRank(name) {
+      const match = String(name).match(/^(20\d0|\d0)s/);
+      if (!match) return 0;
+      const value = Number(match[1]);
+      return value < 100 ? 1900 + value : value;
+    }
+
+    function renderSidebar() {
+      const sidebar = document.getElementById('sidebar');
+      sidebar.innerHTML = '';
+      if (stations.length === 0 && favoriteLists.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'side-empty';
+        empty.textContent = 'No stations yet. Open Admin Settings and scan Navidrome.';
+        sidebar.appendChild(empty);
+        return;
+      }
+      const artists = stations.filter(s => s.category === 'Artist Stations').sort((a, b) => a.name.localeCompare(b.name));
+      const eras = stations.filter(s => s.category === 'Era Stations' || s.category === 'Decade Stations').sort((a, b) => eraRank(b.name) - eraRank(a.name) || a.name.localeCompare(b.name));
+      const genres = stations.filter(s => s.category === 'Genre Stations').sort((a, b) => a.name.localeCompare(b.name));
+      const unsorted = stations.filter(s => s.category === 'Unsorted');
+      addFavoriteSection(sidebar);
+      addSideSection(sidebar, 'Genre Stations', genres);
+      if (eras.length) addSideSection(sidebar, 'Era Stations', eras);
+      addSideSection(sidebar, 'Artist Stations', artists);
+      if (unsorted.length) addSideSection(sidebar, 'Left Out', unsorted);
+    }
+
+    function addFavoriteSection(sidebar) {
+      const title = document.createElement('div');
+      title.className = 'side-label';
+      title.textContent = 'Favorites';
+      sidebar.appendChild(title);
+      if (favoriteLists.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'side-empty';
+        empty.textContent = 'No lists yet.';
+        sidebar.appendChild(empty);
+        return;
+      }
+      favoriteLists.forEach(list => {
+        const row = document.createElement('div');
+        row.className = 'side-station' + (list.id === activeListId ? ' active' : '');
+        row.appendChild(makeIcon(list, 'side'));
+        const name = document.createElement('span');
+        name.className = 'name';
+        name.textContent = list.name;
+        row.appendChild(name);
+        row.onclick = () => selectFavorite(list.id);
+        sidebar.appendChild(row);
+      });
+    }
+
+    function addSideSection(sidebar, label, list) {
+      const title = document.createElement('div');
+      title.className = 'side-label';
+      title.textContent = label;
+      sidebar.appendChild(title);
+      if (list.length === 0) return;
+      list.forEach(st => {
+        const row = document.createElement('div');
+        row.className = 'side-station' + (st.id === activeStationId ? ' active' : '');
+        row.appendChild(makeIcon(st, 'side'));
+        const name = document.createElement('span');
+        name.className = 'name';
+        name.textContent = st.name;
+        row.appendChild(name);
+        row.onclick = () => selectStation(st.id);
+        sidebar.appendChild(row);
+      });
+    }
+
+    async function selectStation(stationId) {
+      activeStationId = stationId;
+      activeListId = null;
+      closeFavPop();
+      renderSidebar();
+      await loadStationTracks();
+    }
+
+    async function selectFavorite(listId) {
+      activeListId = listId;
+      activeStationId = null;
+      closeFavPop();
+      renderSidebar();
+      await loadFavoriteTracks();
+    }
+
+    async function loadFavoriteTracks() {
+      const detail = document.getElementById('detail');
+      detail.innerHTML = '';
+      if (!activeListId) {
+        renderDetail();
+        return;
+      }
+      const res = await fetch('api/favorites/' + encodeURIComponent(activeListId) + '/tracks', { headers: apiHeaders() });
+      stationTracks = res.ok ? await res.json() : [];
+      stationReasons = {};
+      renderDetail();
+    }
+
+    async function loadStationTracks() {
+      const st = activeStation();
+      const detail = document.getElementById('detail');
+      detail.innerHTML = '';
+      if (!st) {
+        renderDetail();
+        return;
+      }
+      const res = await fetch('api/stations/' + encodeURIComponent(st.id) + '/tracks', { headers: apiHeaders() });
+      stationTracks = res.ok ? await res.json() : [];
+      stationReasons = {};
+      const reasonRes = await fetch('api/stations/' + encodeURIComponent(st.id) + '/reasons', { headers: apiHeaders() });
+      if (reasonRes.ok) {
+        const rows = await reasonRes.json();
+        rows.forEach(row => { stationReasons[row.id] = row.reason; });
+      }
+      renderDetail();
+    }
+
+    function renderDetail() {
+      syncPlayerHearts();
+      const detail = document.getElementById('detail');
+      const st = activeStation();
+      if (!st) {
+        if (stations.length === 0) return;
+        detail.innerHTML = '';
+        const p = document.createElement('p');
+        p.className = 'empty-main';
+        p.textContent = 'Choose a station from the sidebar.';
+        detail.appendChild(p);
+        return;
+      }
+      detail.innerHTML = '';
+      const hero = document.createElement('div');
+      hero.className = 'station-hero';
+      const art = document.createElement('div');
+      art.className = 'hero-art';
+      art.appendChild(makeIcon(st, 'hero'));
+      const pencil = document.createElement('button');
+      pencil.className = 'hero-pencil';
+      pencil.title = 'Change icon';
+      pencil.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="#fff" stroke="#000" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke fill" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>';
+      pencil.onclick = () => openIconEditor(st);
+      art.appendChild(pencil);
+      const info = document.createElement('div');
+      const eye = document.createElement('div');
+      eye.className = 'eyebrow';
+      eye.textContent = stationGroup(st);
+      const h1 = document.createElement('h1');
+      h1.textContent = st.name;
+      const desc = document.createElement('p');
+      desc.textContent = stationTracks.length + ' songs · ' + (st.description || '');
+      const actions = document.createElement('div');
+      actions.className = 'hero-actions';
+      const play = document.createElement('button');
+      play.className = 'play-big';
+      play.title = 'Play station';
+      play.innerHTML = svgPlay;
+      play.onclick = () => startStationPlayback(false);
+      const shuffle = document.createElement('button');
+      shuffle.className = 'text-btn';
+      shuffle.title = 'Shuffle and play';
+      shuffle.innerHTML = svgShuffle + '<span>Shuffle</span>';
+      shuffle.onclick = () => startStationPlayback(true);
+      actions.appendChild(play);
+      actions.appendChild(shuffle);
+      info.appendChild(eye);
+      info.appendChild(h1);
+      info.appendChild(desc);
+      info.appendChild(actions);
+      hero.appendChild(art);
+      hero.appendChild(info);
+      detail.appendChild(hero);
+
+      const head = document.createElement('div');
+      head.className = 'track-head';
+      ['#', 'Title', 'Artist', 'Album', 'Time'].forEach(text => {
+        const cell = document.createElement('div');
+        cell.textContent = text;
+        head.appendChild(cell);
+      });
+      detail.appendChild(head);
+
+      stationTracks.forEach((track, i) => {
+        const row = document.createElement('div');
+        row.className = 'track-row' + (current && current.id === track.id ? ' current' : '');
+        const num = document.createElement('div');
+        num.className = 't-num';
+        num.textContent = String(i + 1);
+        const title = document.createElement('div');
+        title.className = 't-title';
+        const heart = document.createElement('button');
+        const inThisList = !!activeListId;
+        const faved = inThisList || favoriteTrackIds.has(track.id);
+        heart.className = 'song-heart' + (faved ? ' faved' : '');
+        heart.title = favTip(track.id, inThisList);
+        heart.innerHTML = svgHeart(faved);
+        heart.onclick = (event) => {
+          event.stopPropagation();
+          if (activeListId) removeFromOpenList(track);
+          else openFavPop(track, heart);
+        };
+        const titleText = document.createElement('span');
+        titleText.className = 't-title-text';
+        titleText.textContent = track.title;
+        title.appendChild(heart);
+        title.appendChild(titleText);
+        if (track.is_fringe) {
+          const pill = document.createElement('span');
+          pill.className = 'fringe-pill';
+          pill.textContent = 'Fringe';
+          title.appendChild(pill);
+        }
+        const artist = document.createElement('div');
+        artist.className = 't-artist';
+        artist.textContent = track.artist;
+        const why = stationReasons[track.id];
+        if (why) {
+          const note = document.createElement('div');
+          note.className = 't-why';
+          note.textContent = why;
+          artist.appendChild(note);
+        }
+        const album = document.createElement('div');
+        album.className = 't-album';
+        album.textContent = track.album;
+        const time = document.createElement('div');
+        time.className = 't-time';
+        time.textContent = fmtTime(track.duration);
+        row.appendChild(num);
+        row.appendChild(title);
+        row.appendChild(artist);
+        row.appendChild(album);
+        row.appendChild(time);
+        row.onclick = () => playSong(track);
+        detail.appendChild(row);
+      });
+    }
+
+    function closeFavPop() {
+      favCreating = false;
+      favEditingId = null;
+      favTrack = null;
+      document.getElementById('favPop').classList.add('hidden');
+    }
+
+    function positionFavPop(anchor) {
+      const pop = document.getElementById('favPop');
+      const rect = anchor.getBoundingClientRect();
+      const width = 340;
+      let left = rect.left;
+      if (left + width > window.innerWidth - 12) left = window.innerWidth - width - 12;
+      if (left < 12) left = 12;
+      let top = rect.bottom + 8;
+      pop.style.left = left + 'px';
+      pop.style.top = top + 'px';
+      pop.classList.remove('hidden');
+      const box = pop.getBoundingClientRect();
+      if (box.bottom > window.innerHeight - 12) {
+        top = Math.max(12, rect.top - box.height - 8);
+        pop.style.top = top + 'px';
+      }
+    }
+
+    function openFavPop(track, anchor) {
+      favTrack = track;
+      favCreating = false;
+      favEditingId = null;
+      renderFavPop();
+      positionFavPop(anchor);
+    }
+
+    function renderFavPop() {
+      const pop = document.getElementById('favPop');
+      pop.innerHTML = '';
+      const head = document.createElement('div');
+      head.className = 'fav-pop-head';
+      const create = document.createElement('button');
+      create.type = 'button';
+      create.className = 'fav-word';
+      create.textContent = 'Create New';
+      create.onclick = (event) => {
+        event.stopPropagation();
+        favCreating = true;
+        favEditingId = null;
+        renderFavPop();
+        const input = pop.querySelector('input');
+        if (input) input.focus();
+      };
+      head.appendChild(create);
+      pop.appendChild(head);
+
+      if (favCreating) pop.appendChild(favNameRow(null));
+      favoriteLists.forEach(list => {
+        if (favEditingId === list.id) pop.appendChild(favNameRow(list));
+        else pop.appendChild(favListRow(list));
+      });
+      if (!favCreating && favoriteLists.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'side-empty';
+        empty.textContent = 'No lists yet.';
+        pop.appendChild(empty);
+      }
+    }
+
+    function favNameRow(list) {
+      const row = document.createElement('div');
+      row.className = 'fav-row';
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.maxLength = 80;
+      input.placeholder = 'List name';
+      input.value = list ? list.name : '';
+      const save = document.createElement('button');
+      save.type = 'button';
+      save.className = 'fav-word';
+      save.textContent = 'Save';
+      const commit = async (event) => {
+        event.stopPropagation();
+        const name = input.value.trim();
+        if (!name) return;
+        const url = list
+          ? 'api/favorites/' + encodeURIComponent(list.id) + '/rename'
+          : 'api/favorites';
+        await fetch(url, {
+          method: 'POST',
+          headers: apiHeaders(),
+          body: JSON.stringify({ name })
+        });
+        favCreating = false;
+        favEditingId = null;
+        await loadFavorites();
+        renderSidebar();
+        renderFavPop();
+      };
+      save.onclick = commit;
+      input.onkeydown = (event) => {
+        if (event.key === 'Enter') commit(event);
+      };
+      input.onclick = (event) => event.stopPropagation();
+      row.appendChild(input);
+      row.appendChild(save);
+      return row;
+    }
+
+    function favListRow(list) {
+      const row = document.createElement('div');
+      row.className = 'fav-row';
+      const name = document.createElement('span');
+      name.className = 'fav-name';
+      name.textContent = list.name;
+      const pencil = document.createElement('button');
+      pencil.className = 'fav-pencil';
+      pencil.title = 'Rename';
+      pencil.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z"/></svg>';
+      pencil.onclick = (event) => {
+        event.stopPropagation();
+        favEditingId = list.id;
+        favCreating = false;
+        renderFavPop();
+        const input = document.getElementById('favPop').querySelector('input');
+        if (input) input.focus();
+      };
+      const add = document.createElement('button');
+      add.type = 'button';
+      add.className = 'fav-word fav-add';
+      add.innerHTML = '+ Add';
+      add.onclick = (event) => {
+        event.stopPropagation();
+        addTrackToList(list.id);
+      };
+      row.appendChild(name);
+      row.appendChild(pencil);
+      row.appendChild(add);
+      return row;
+    }
+
+    async function addTrackToList(listId) {
+      if (!favTrack) return;
+      await fetch('api/favorites/' + encodeURIComponent(listId) + '/tracks', {
+        method: 'POST',
+        headers: apiHeaders(),
+        body: JSON.stringify({ track_id: favTrack.id })
+      });
+      closeFavPop();
+      await loadFavorites();
+      renderSidebar();
+      renderDetail();
+      syncPlayerHearts();
+    }
+
+    async function removeFromOpenList(track) {
+      if (!activeListId) return;
+      await fetch('api/favorites/' + encodeURIComponent(activeListId) + '/tracks/' + encodeURIComponent(track.id), {
+        method: 'DELETE',
+        headers: apiHeaders()
+      });
+      stationTracks = stationTracks.filter(item => item.id !== track.id);
+      queue = queue.filter(item => item.id !== track.id);
+      await loadFavorites();
+      renderSidebar();
+      renderDetail();
+      syncPlayerHearts();
+    }
+
+    function favTip(trackId, removes) {
+      const count = Math.max(0, Number(favoriteCounts[trackId]) || 0);
+      const shown = removes ? Math.max(count, 1) : count;
+      if (shown > 0) {
+        const label = shown === 1 ? '1 Fav' : shown + ' Favs';
+        const action = removes ? 'Click to remove from this list' : 'Click to add to a new list';
+        return 'Added to ' + label + '\n' + action;
+      }
+      return 'Click to add to a new list';
+    }
+
+    function playingFromOpenList() {
+      return !!(activeListId && current && stationTracks.some(track => track.id === current.id));
+    }
+
+    function syncPlayerHearts() {
+      const inThisList = playingFromOpenList();
+      const faved = !!(current && (inThisList || favoriteTrackIds.has(current.id)));
+      [document.getElementById('npHeart'), document.getElementById('nowHeart')].forEach(button => {
+        if (!current) {
+          button.hidden = true;
+          return;
+        }
+        button.hidden = false;
+        button.classList.toggle('faved', faved);
+        button.title = favTip(current.id, inThisList);
+        button.innerHTML = svgHeart(faved);
+      });
+    }
+
+    function onPlayerHeart(event) {
+      event.stopPropagation();
+      if (!current) return;
+      if (playingFromOpenList()) removeFromOpenList(current);
+      else openFavPop(current, event.currentTarget);
+    }
+
+    function iconFrame() { return 280; }
+
+    function iconBase() {
+      const img = iconEdit.img;
+      const frame = iconFrame();
+      return Math.max(frame / img.naturalWidth, frame / img.naturalHeight);
+    }
+
+    function clampIcon() {
+      const img = iconEdit.img;
+      if (!img) return;
+      const frame = iconFrame();
+      const scale = iconBase() * iconEdit.zoom;
+      const w = img.naturalWidth * scale;
+      const h = img.naturalHeight * scale;
+      if (w <= frame) iconEdit.x = (frame - w) / 2;
+      else {
+        if (iconEdit.x > 0) iconEdit.x = 0;
+        if (iconEdit.x + w < frame) iconEdit.x = frame - w;
+      }
+      if (h <= frame) iconEdit.y = (frame - h) / 2;
+      else {
+        if (iconEdit.y > 0) iconEdit.y = 0;
+        if (iconEdit.y + h < frame) iconEdit.y = frame - h;
+      }
+    }
+
+    function layoutIcon() {
+      const img = iconEdit.img;
+      const el = document.querySelector('#iconStage img');
+      if (!img || !el) return;
+      clampIcon();
+      const scale = iconBase() * iconEdit.zoom;
+      el.style.width = (img.naturalWidth * scale) + 'px';
+      el.style.height = (img.naturalHeight * scale) + 'px';
+      el.style.left = iconEdit.x + 'px';
+      el.style.top = iconEdit.y + 'px';
+    }
+
+    function centerIcon() {
+      const img = iconEdit.img;
+      const frame = iconFrame();
+      const scale = iconBase() * iconEdit.zoom;
+      iconEdit.x = (frame - img.naturalWidth * scale) / 2;
+      iconEdit.y = (frame - img.naturalHeight * scale) / 2;
+      layoutIcon();
+    }
+
+    function setIconZoom(next) {
+      const img = iconEdit.img;
+      if (!img) {
+        iconEdit.zoom = next;
+        return;
+      }
+      const frame = iconFrame();
+      const oldScale = iconBase() * iconEdit.zoom;
+      const newScale = iconBase() * next;
+      const cx = frame / 2;
+      const cy = frame / 2;
+      const ix = (cx - iconEdit.x) / oldScale;
+      const iy = (cy - iconEdit.y) / oldScale;
+      iconEdit.zoom = next;
+      iconEdit.x = cx - ix * newScale;
+      iconEdit.y = cy - iy * newScale;
+      layoutIcon();
+    }
+
+    function openIconEditor(entity) {
+      iconEdit.id = entity.id;
+      iconEdit.img = null;
+      iconEdit.zoom = 1;
+      iconEdit.x = 0;
+      iconEdit.y = 0;
+      document.getElementById('iconZoom').value = '1';
+      document.getElementById('iconStage').innerHTML = '';
+      document.getElementById('iconFile').value = '';
+      document.getElementById('iconAlbum').style.display = entity.custom_icon ? '' : 'none';
+      document.getElementById('iconEdit').classList.remove('hidden');
+    }
+
+    function closeIconEditor() {
+      document.getElementById('iconEdit').classList.add('hidden');
+      iconEdit.img = null;
+      iconEdit.id = null;
+    }
+
+    async function refreshOpenIcon() {
+      await loadStations();
+      if (activeListId || activeStationId) renderDetail();
+    }
+
+    document.getElementById('iconFile').onchange = (event) => {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          iconEdit.img = img;
+          iconEdit.zoom = 1;
+          document.getElementById('iconZoom').value = '1';
+          const stage = document.getElementById('iconStage');
+          stage.innerHTML = '';
+          stage.appendChild(img);
+          centerIcon();
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    };
+
+    document.getElementById('iconZoom').oninput = (event) => {
+      setIconZoom(Number(event.target.value) || 1);
+    };
+
+    document.getElementById('iconReset').onclick = () => {
+      if (!iconEdit.img) return;
+      iconEdit.zoom = 1;
+      document.getElementById('iconZoom').value = '1';
+      centerIcon();
+    };
+
+    document.getElementById('iconFit').onclick = () => {
+      const img = iconEdit.img;
+      if (!img) return;
+      const frame = iconFrame();
+      const contain = Math.min(frame / img.naturalWidth, frame / img.naturalHeight);
+      const zoom = contain / iconBase();
+      document.getElementById('iconZoom').value = String(zoom);
+      setIconZoom(zoom);
+    };
+
+    document.getElementById('iconCancel').onclick = closeIconEditor;
+
+    document.getElementById('iconAlbum').onclick = async () => {
+      if (!iconEdit.id) return;
+      await fetch('api/icons/' + encodeURIComponent(iconEdit.id), {
+        method: 'DELETE',
+        headers: apiHeaders()
+      });
+      delete iconStamp[iconEdit.id];
+      closeIconEditor();
+      await refreshOpenIcon();
+    };
+
+    document.getElementById('iconSave').onclick = async () => {
+      if (!iconEdit.id || !iconEdit.img) return;
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+      const ratio = 512 / iconFrame();
+      const scale = iconBase() * iconEdit.zoom * ratio;
+      ctx.drawImage(
+        iconEdit.img,
+        iconEdit.x * ratio,
+        iconEdit.y * ratio,
+        iconEdit.img.naturalWidth * scale,
+        iconEdit.img.naturalHeight * scale
+      );
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+      if (!blob) return;
+      const headers = {};
+      if (authToken) headers['Authorization'] = 'Bearer ' + authToken;
+      headers['Content-Type'] = 'image/png';
+      const res = await fetch('api/icons/' + encodeURIComponent(iconEdit.id), {
+        method: 'POST',
+        headers,
+        body: blob
+      });
+      if (!res.ok) return;
+      iconStamp[iconEdit.id] = Date.now();
+      const saved = iconEdit.id;
+      closeIconEditor();
+      await refreshOpenIcon();
+      iconStamp[saved] = Date.now();
+      renderSidebar();
+      renderDetail();
+    };
+
+    const iconStage = document.getElementById('iconStage');
+    iconStage.onpointerdown = (event) => {
+      if (!iconEdit.img) return;
+      iconEdit.drag = { x: event.clientX, y: event.clientY, ox: iconEdit.x, oy: iconEdit.y };
+      iconStage.setPointerCapture(event.pointerId);
+    };
+    iconStage.onpointermove = (event) => {
+      if (!iconEdit.drag) return;
+      iconEdit.x = iconEdit.drag.ox + (event.clientX - iconEdit.drag.x);
+      iconEdit.y = iconEdit.drag.oy + (event.clientY - iconEdit.drag.y);
+      layoutIcon();
+    };
+    iconStage.onpointerup = () => { iconEdit.drag = null; };
+    iconStage.onpointercancel = () => { iconEdit.drag = null; };
+
+    document.addEventListener('click', (event) => {
+      const pop = document.getElementById('favPop');
+      if (!pop || pop.classList.contains('hidden')) return;
+      if (pop.contains(event.target) || event.target.closest('.song-heart')) return;
+      closeFavPop();
+    });
+
+    async function toggleFavorite() {}
+
+    function toggleActiveFavorite() {}
+
+    function renderFavoriteButton() {}
+
+    function syncPlayIcon() {
+      const playing = !audio.paused && !audio.ended && !!current;
+      ['playPauseBtn', 'nowPlay'].forEach(id => {
+        const btn = document.getElementById(id);
+        btn.innerHTML = playing ? svgPause : svgPlay;
+        btn.title = playing ? 'Pause' : 'Play';
+      });
+    }
+
+    function toggleQueuePanel() {
+      queueOpen = !queueOpen;
+      document.getElementById('queuePanel').classList.toggle('hidden', !queueOpen);
+      document.getElementById('queueBtn').classList.toggle('on', queueOpen);
+      if (queueOpen) renderQueuePanel();
+    }
+
+    function renderQueuePanel() {
+      const list = document.getElementById('queueList');
+      list.innerHTML = '';
+      const rows = [];
+      if (current) rows.push({ track: current, label: 'Now playing' });
+      queue.forEach(track => rows.push({ track, label: 'Up next' }));
+      if (rows.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'side-empty';
+        empty.textContent = 'Press play to start this station.';
+        list.appendChild(empty);
+        return;
+      }
+      rows.forEach((row, i) => {
+        const item = document.createElement('div');
+        item.className = 'q-row' + (i === 0 && current ? ' current' : '');
+        const title = document.createElement('strong');
+        title.textContent = row.track.title;
+        const meta = document.createElement('span');
+        meta.textContent = row.label + ' · ' + row.track.artist;
+        item.appendChild(title);
+        item.appendChild(meta);
+        list.appendChild(item);
+      });
+    }
+
+    function syncShuffleIcon() {
+      document.getElementById('shuffleBtn').classList.toggle('on', shuffleOn);
+      document.getElementById('nowShuffle').classList.toggle('on', shuffleOn);
+    }
+
+    function syncRepeatIcon() {
+      document.getElementById('repeatBtn').classList.toggle('on', repeatOn);
+      document.getElementById('nowRepeat').classList.toggle('on', repeatOn);
+    }
+
+    function toggleRepeat() {
+      repeatOn = !repeatOn;
+      localStorage.setItem('naviradio_repeat', repeatOn ? '1' : '0');
+      syncRepeatIcon();
+    }
+
+    function toggleShuffle() {
+      shuffleOn = !shuffleOn;
+      syncShuffleIcon();
+      if (current) {
+        queue = upcomingAfter(current);
+        renderQueuePanel();
+        renderUpNext();
+      }
+    }
+
+    function mixTracks(tracks) {
+      const buckets = new Map();
+      tracks.forEach(track => {
+        const key = (track.artist || 'unknown').toLowerCase();
+        if (!buckets.has(key)) buckets.set(key, []);
+        buckets.get(key).push(track);
+      });
+      buckets.forEach(list => {
+        for (let i = list.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const swap = list[i];
+          list[i] = list[j];
+          list[j] = swap;
+        }
+      });
+      const keys = Array.from(buckets.keys());
+      for (let i = keys.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const swap = keys[i];
+        keys[i] = keys[j];
+        keys[j] = swap;
+      }
+      const mixed = [];
+      let remaining = tracks.length;
+      while (remaining > 0) {
+        let placed = false;
+        keys.forEach(key => {
+          const list = buckets.get(key);
+          if (list.length) {
+            mixed.push(list.pop());
+            remaining -= 1;
+            placed = true;
+          }
+        });
+        if (!placed) break;
+      }
+      return mixed;
+    }
+
+    function upcomingAfter(track) {
+      const rest = stationTracks.filter(t => t.id !== track.id);
+      if (shuffleOn) return mixTracks(rest);
+      const idx = stationTracks.findIndex(t => t.id === track.id);
+      if (idx < 0) return rest;
+      return stationTracks.slice(idx + 1).concat(stationTracks.slice(0, idx));
+    }
+
+    function updateProgress() {
+      const fill = document.getElementById('progressFill');
+      if (!audio.duration || !isFinite(audio.duration)) {
+        fill.style.width = '0%';
+        document.getElementById('nowProgressFill').style.width = '0%';
+        return;
+      }
+      fill.style.width = ((audio.currentTime / audio.duration) * 100) + '%';
+      document.getElementById('nowProgressFill').style.width = fill.style.width;
+    }
+
+    function seekAudio(event) {
+      if (!audio.duration || !isFinite(audio.duration)) return;
+      const rect = event.currentTarget.getBoundingClientRect();
+      const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+      audio.currentTime = ratio * audio.duration;
+    }
+
+    const artEase = 'left .52s cubic-bezier(.22,.8,.24,1), top .52s cubic-bezier(.22,.8,.24,1), width .52s cubic-bezier(.22,.8,.24,1), height .52s cubic-bezier(.22,.8,.24,1), border-radius .52s ease';
+
+    function placeFlyer(flyer, rect, radius) {
+      flyer.style.left = rect.left + 'px';
+      flyer.style.top = rect.top + 'px';
+      flyer.style.width = rect.width + 'px';
+      flyer.style.height = rect.height + 'px';
+      flyer.style.borderRadius = radius;
+    }
+
+    function syncNowMeta() {
+      if (!current) return;
+      document.getElementById('nowTitle').textContent = current.title;
+      syncPlayerHearts();
+      document.getElementById('nowArtist').textContent = current.artist + ' — ' + current.album;
+      const src = document.getElementById('npCover').src;
+      document.getElementById('nowArt').src = src;
+      document.getElementById('nowBg').src = src;
+      const flyer = document.getElementById('artFlyer');
+      if (!flyer.classList.contains('show')) flyer.src = src;
+    }
+
+    function measureArtDest() {
+      const screen = document.getElementById('nowScreen');
+      const controls = screen.querySelector('.now-controls');
+      screen.style.transition = 'none';
+      controls.style.transition = 'none';
+      screen.classList.add('open');
+      const rect = document.getElementById('nowArt').getBoundingClientRect();
+      screen.classList.remove('open');
+      void screen.offsetWidth;
+      screen.style.transition = '';
+      controls.style.transition = '';
+      return rect;
+    }
+
+    function hideFlyer() {
+      const flyer = document.getElementById('artFlyer');
+      flyer.classList.remove('show');
+      flyer.style.transition = 'none';
+      flyer.removeAttribute('src');
+    }
+
+    function openNowPlaying() {
+      if (!current || nowOpen) return;
+      const token = ++flyerToken;
+      const cover = document.getElementById('npCover');
+      const from = cover.getBoundingClientRect();
+      if (!from.width) return;
+      syncNowMeta();
+      const dest = measureArtDest();
+      nowOpen = true;
+      const screen = document.getElementById('nowScreen');
+      screen.classList.add('open');
+      screen.setAttribute('aria-hidden', 'false');
+      renderUpNext();
+      const flyer = document.getElementById('artFlyer');
+      const art = document.getElementById('nowArt');
+      art.classList.remove('settled');
+      flyer.src = cover.src;
+      flyer.style.transition = 'none';
+      placeFlyer(flyer, from, '8px');
+      flyer.classList.add('show');
+      const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!smooth) {
+        art.classList.add('settled');
+        flyer.classList.remove('show');
+        return;
+      }
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          if (token !== flyerToken || !nowOpen) return;
+          flyer.style.transition = artEase;
+          placeFlyer(flyer, dest, '12px');
+        });
+      });
+      const done = (event) => {
+        if (event.propertyName !== 'width') return;
+        flyer.removeEventListener('transitionend', done);
+        if (token !== flyerToken || !nowOpen) return;
+        art.classList.add('settled');
+        hideFlyer();
+      };
+      flyer.addEventListener('transitionend', done);
+    }
+
+    function closeNowPlaying(immediate) {
+      if (!nowOpen) {
+        if (immediate) hideFlyer();
+        return;
+      }
+      const token = ++flyerToken;
+      const art = document.getElementById('nowArt');
+      const flyer = document.getElementById('artFlyer');
+      const cover = document.getElementById('npCover');
+      const from = art.getBoundingClientRect();
+      const to = cover.getBoundingClientRect();
+      nowOpen = false;
+      art.classList.remove('settled');
+      const screen = document.getElementById('nowScreen');
+      screen.classList.remove('open');
+      screen.setAttribute('aria-hidden', 'true');
+      const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (immediate || !smooth || !from.width || !to.width) {
+        hideFlyer();
+        return;
+      }
+      flyer.src = art.src || cover.src;
+      flyer.style.transition = 'none';
+      placeFlyer(flyer, from, '12px');
+      flyer.classList.add('show');
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          if (token !== flyerToken) return;
+          flyer.style.transition = artEase;
+          placeFlyer(flyer, to, '8px');
+        });
+      });
+      const done = (event) => {
+        if (event.propertyName !== 'width') return;
+        flyer.removeEventListener('transitionend', done);
+        if (token !== flyerToken) return;
+        hideFlyer();
+      };
+      flyer.addEventListener('transitionend', done);
+      setTimeout(() => {
+        if (token === flyerToken) hideFlyer();
+      }, 700);
+    }
+
+    async function startStationPlayback(forceShuffle) {
+      if ((!activeStationId && !activeListId) || !stationTracks.length) return;
+      if (forceShuffle) shuffleOn = true;
+      syncShuffleIcon();
+      history = [];
+      current = null;
+      queue = shuffleOn ? mixTracks(stationTracks) : stationTracks.slice();
+      await playNext();
+    }
+
+    async function playSong(track) {
+      if (!activeStationId && !activeListId) return;
+      queue = upcomingAfter(track);
+      beginTrack(track, false);
+    }
+
+    function beginTrack(track, fromHistory) {
+      if (!fromHistory && current && current.id !== track.id) history.push(current);
+      current = track;
+      recentArtists.push(track.artist);
+      recentTracks.push(track.id);
+      document.getElementById('npTitle').textContent = track.title;
+      syncPlayerHearts();
+      document.getElementById('npArtist').textContent = track.artist + ' — ' + track.album;
+      document.getElementById('npCover').src = 'api/cover/' + encodeURIComponent(track.id);
+      document.getElementById('npFringe').classList.toggle('hidden', !track.is_fringe);
+      if (nowOpen) syncNowMeta();
+      audio.src = 'api/stream/' + encodeURIComponent(track.id);
+      audio.play();
+      document.getElementById('playerBar').classList.add('visible');
+      highlightCurrent();
+      renderQueuePanel();
+      renderUpNext();
+      syncPlayIcon();
+    }
+
+    function renderUpNext() {
+      const wrap = document.getElementById('upNextWrap');
+      const row = document.getElementById('upNext');
+      row.innerHTML = '';
+      const upcoming = queue.slice(0, 4);
+      wrap.classList.toggle('empty', upcoming.length === 0);
+      upcoming.forEach((track, index) => {
+        const card = document.createElement('button');
+        card.className = 'up-card';
+        card.title = 'Play ' + track.title;
+        const img = document.createElement('img');
+        img.alt = '';
+        img.src = 'api/cover/' + encodeURIComponent(track.id);
+        const title = document.createElement('strong');
+        title.textContent = track.title;
+        const artist = document.createElement('span');
+        artist.textContent = track.artist;
+        card.appendChild(img);
+        card.appendChild(title);
+        card.appendChild(artist);
+        card.onclick = () => {
+          queue = queue.slice(index + 1);
+          beginTrack(track, false);
+        };
+        row.appendChild(card);
+      });
+    }
+
+    function highlightCurrent() {
+      document.querySelectorAll('#detail .track-row').forEach((row, i) => {
+        const track = stationTracks[i];
+        row.classList.toggle('current', !!(track && current && track.id === current.id));
+      });
+    }
+
+    async function playNext() {
+      if (!queue.length && repeatOn && stationTracks.length) {
+        queue = shuffleOn
+          ? mixTracks(stationTracks.filter(track => !current || track.id !== current.id))
+          : stationTracks.slice();
+        if (!queue.length) queue = stationTracks.slice();
+      }
+      const next = queue.shift();
+      if (!next) return;
+      beginTrack(next, false);
+    }
+
+    function playPrevious() {
+      if (current && audio.currentTime > 3) {
+        audio.currentTime = 0;
+        if (audio.paused) audio.play();
+        return;
+      }
+      const prev = history.pop();
+      if (!prev) {
+        audio.currentTime = 0;
+        return;
+      }
+      if (current) queue.unshift(current);
+      beginTrack(prev, true);
+    }
+
+    function stopPlayback() {
+      closeNowPlaying(true);
+      hideFlyer();
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+      current = null;
+      queue = [];
+      history = [];
+      queueOpen = false;
+      document.getElementById('playerBar').classList.remove('visible');
+      document.getElementById('queuePanel').classList.add('hidden');
+      document.getElementById('queueBtn').classList.remove('on');
+      document.getElementById('progressFill').style.width = '0%';
+      document.getElementById('npCover').removeAttribute('src');
+      syncPlayerHearts();
+      highlightCurrent();
+    }
+
+    function togglePlay() {
+      if (!current) {
+        startStationPlayback();
+        return;
+      }
+      if (audio.paused) audio.play();
+      else audio.pause();
+    }
+
+    async function loadAdminConfig() {
+      const res = await fetch('api/admin/config');
+      if (!res.ok) return;
+      const data = await res.json();
+      const c = data.config;
+      document.getElementById('cfgUrl').value = c.navidrome_url;
+      document.getElementById('cfgUser').value = c.navidrome_user;
+      document.getElementById('cfgAllowNdAuth').checked = c.allow_navidrome_auth;
+      document.getElementById('cfgFringe').value = c.fringe_percentage;
+      document.getElementById('cfgCooldown').value = c.artist_cooldown;
+      document.getElementById('cfgMinTracks').value = c.min_station_tracks;
+
+      const fDiv = document.getElementById('folderCheckboxes');
+      if (data.available_folders.length === 0) {
+        fDiv.textContent = 'All libraries included (save credentials to list specific folders).';
+      } else {
+        fDiv.innerHTML = data.available_folders.map(f => `
+          <label style="display:block; margin-bottom:4px;">
+            <input type="checkbox" class="folder-cb" value="${f.id}" ${c.selected_folders.includes(f.id) ? 'checked' : ''} />
+            ${f.name} (ID: ${f.id})
+          </label>
+        `).join('');
+      }
+
+      const uDiv = document.getElementById('localUserList');
+      uDiv.innerHTML = data.local_users.map(u => `
+        <span class="badge" style="display:flex; align-items:center; gap:6px;">
+          ${u}
+          <a href="#" onclick="deleteLocalUser('${u}'); return false;" style="color:#ef4444; text-decoration:none;">✕</a>
+        </span>
+      `).join('');
+    }
+
+    async function saveAdminConfig() {
+      const selected_folders = Array.from(document.querySelectorAll('.folder-cb:checked')).map(cb => cb.value);
+      const payload = {
+        navidrome_url: document.getElementById('cfgUrl').value,
+        navidrome_user: document.getElementById('cfgUser').value,
+        navidrome_pass: document.getElementById('cfgPass').value,
+        allow_navidrome_auth: document.getElementById('cfgAllowNdAuth').checked,
+        selected_folders,
+        fringe_percentage: parseInt(document.getElementById('cfgFringe').value || '25', 10),
+        artist_cooldown: parseInt(document.getElementById('cfgCooldown').value || '6', 10),
+        min_station_tracks: parseInt(document.getElementById('cfgMinTracks').value || '10', 10)
+      };
+      await fetch('api/admin/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      document.getElementById('scanStatus').textContent = 'Settings saved.';
+      await loadAdminConfig();
+    }
+
+    let scanWatch = false;
+
+    async function pollScan() {
+      try {
+        const res = await fetch('api/admin/scan-status');
+        const data = await res.json();
+        if (data.message) {
+          document.getElementById('scanStatus').textContent = data.message;
+        }
+        const btn = document.getElementById('rescanBtn');
+        if (data.running) {
+          btn.disabled = true;
+          setTimeout(pollScan, 2000);
+          return;
+        }
+        btn.disabled = false;
+        if (scanWatch) {
+          scanWatch = false;
+          if (!data.error && data.tracks_indexed) {
+            document.getElementById('cfgPass').value = '';
+            await loadStations();
+            await loadAdminConfig();
+          }
+        }
+        return;
+      } catch (err) {
+        document.getElementById('rescanBtn').disabled = false;
+        document.getElementById('scanStatus').textContent = 'Lost contact with the scan. Refresh the page.';
+      }
+    }
+
+    async function triggerRescan() {
+      const btn = document.getElementById('rescanBtn');
+      btn.disabled = true;
+      scanWatch = true;
+      document.getElementById('scanStatus').textContent = 'Checking the Navidrome login and scanning the library...';
+      const selected_folders = Array.from(document.querySelectorAll('.folder-cb:checked')).map(cb => cb.value);
+      const res = await fetch('api/admin/rescan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          navidrome_url: document.getElementById('cfgUrl').value.trim(),
+          navidrome_user: document.getElementById('cfgUser').value.trim(),
+          navidrome_pass: document.getElementById('cfgPass').value,
+          selected_folders
+        })
+      });
+      if (!res.ok) {
+        btn.disabled = false;
+        const data = await res.json().catch(() => ({}));
+        document.getElementById('scanStatus').textContent = 'Error: ' + (data.message || 'Scan failed');
+        return;
+      }
+      pollScan();
+    }
+
+    async function addLocalUser() {
+      const username = document.getElementById('newLocalUser').value;
+      const password = document.getElementById('newLocalPass').value;
+      if (!username || !password) return;
+      await fetch('api/admin/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password })
+      });
+      document.getElementById('newLocalUser').value = '';
+      document.getElementById('newLocalPass').value = '';
+      await loadAdminConfig();
+    }
+
+    async function deleteLocalUser(u) {
+      await fetch(`api/admin/users/${encodeURIComponent(u)}`, { method: 'DELETE' });
+      await loadAdminConfig();
+    }
+
+    init();
+  </script>
+</body>
+</html>
