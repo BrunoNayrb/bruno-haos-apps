@@ -274,7 +274,7 @@ mod tests {
             Some(2001),
             &["Rock".into(), " rock ".into(), "".into(), "Indie Pop".into()],
             &[
-                ("self".into(), 0.99),
+                ("seed".into(), 0.99),
                 ("other".into(), 0.7),
                 ("other".into(), 0.8),
                 ("bad".into(), f64::NAN),
