@@ -2768,8 +2768,10 @@ async fn admin_track_recommendations(
         let mut stmt = conn
             .prepare("SELECT track_id, profile_json FROM track_profiles")
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        let mapped = stmt
+            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        mapped
             .collect::<Result<Vec<_>, _>>()
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
     };
