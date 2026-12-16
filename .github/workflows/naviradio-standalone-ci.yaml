@@ -1,0 +1,36 @@
+name: NaviRadio standalone validation
+
+on:
+  push:
+    branches:
+      - codex/naviradio-pre-ai-development
+    paths:
+      - "naviradio-standalone/**"
+      - ".github/workflows/naviradio-standalone-ci.yaml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "naviradio-standalone/**"
+      - ".github/workflows/naviradio-standalone-ci.yaml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Format, test, and check standalone NaviRadio
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Check formatting
+        run: cargo fmt --manifest-path naviradio-standalone/Cargo.toml -- --check
+      - name: Run unit tests
+        run: cargo test --manifest-path naviradio-standalone/Cargo.toml
+      - name: Check compilation
+        run: cargo check --manifest-path naviradio-standalone/Cargo.toml
