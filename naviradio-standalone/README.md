@@ -33,3 +33,13 @@ modify Navidrome, or write to the NaviRadio database.
 The JSON uses hashed track IDs and contains titles, artists, album names, years,
 genres, and similarity scores. Review it before sharing; music-library metadata
 can still be personal. The exporter has no third-party Python dependencies.
+
+Rank that file locally, without starting NaviRadio:
+
+```bash
+python3 tools/review_diagnostics.py naviradio-diagnostics.json
+```
+
+The reviewer uses the Stage 3 weights: 65% direct sonic similarity, 25% shared
+neighbours, and 10% genre overlap. A shared genre tag alone is not a
+recommendation. Add `--artist Queen` to rank every track by that artist.

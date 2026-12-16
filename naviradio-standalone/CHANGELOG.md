@@ -8,7 +8,7 @@
 - Add per-artist result balancing and explainable score components.
 - Add an admin/Ingress-only recommendation diagnostic endpoint.
 - Keep the existing station builder and playback behavior unchanged.
-- No separate audio-analysis model, external AI service, LLM, or new Rust dependency.
+- Add a local reviewer that ranks a diagnostic export with the Stage 3 scorer.
 
 ## 0.3.0
 

@@ -27,7 +27,7 @@ jobs:
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Check read-only export utility syntax
-        run: python3 -m py_compile naviradio-standalone/tools/export_navidrome_diagnostics.py
+        run: python3 -m py_compile naviradio-standalone/tools/export_navidrome_diagnostics.py naviradio-standalone/tools/review_diagnostics.py
       - name: Run unit tests
         run: cargo test --manifest-path naviradio-standalone/Cargo.toml
       - name: Check compilation
