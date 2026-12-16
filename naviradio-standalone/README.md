@@ -1,10 +1,16 @@
-# NaviRadio standalone snapshot
+# NaviRadio standalone development copy
 
-This directory is an independent copy of the NaviRadio add-on project as it existed at commit 4cea6ac24adbce8247c60b5531b4dc0addba0816 on 2026-12-16.
+This is a separate development copy of NaviRadio, based on the pre-Stage-2
+snapshot at commit `4cea6ac24adbce8247c60b5531b4dc0addba0816`.
 
-It was copied from `naviradio/` in the parent repository before any Stage 2 changes.
-The original add-on directory remains untouched. This snapshot is stored on branch `backup/pre-stage2-2026-12-16`.
+- Original HAOS add-on source remains in `naviradio/`.
+- Development source is in `naviradio-standalone/`.
+- Pre-change snapshot is preserved on `backup/pre-stage2-2026-12-16`.
+- Development branch: `codex/naviradio-pre-ai-development`.
 
-Included: add-on metadata, Rust manifest and source, static UI, run script, Dockerfile, icons, and changelog.
+This folder retains the add-on's existing source layout so changes can be
+reviewed and tested independently. The presence of the HAOS Dockerfile is for
+the existing add-on packaging path only; this work does not require Docker for
+local development.
 
-This is a source-code backup only. It does not include the live HAOS SQLite database, Navidrome library files, credentials, or secrets.
+See `PRE_AI_ROADMAP.md` for the Stage 2/3 scope and safety boundaries.
