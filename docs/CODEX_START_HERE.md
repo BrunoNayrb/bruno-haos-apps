@@ -1,15 +1,31 @@
 # Codex — start here
 
-1. Read AGENTS.md, docs/CODEX_HANDOFF.md, and docs/GENRE_SYSTEM.md.
-2. Inspect current branch, git status, recent commits, and open PRs. Handoff notes were checked 2026-12-15 and may be stale.
-3. Verify whether PR #4 (0.3.1 add-on version bump) is still open or has merged. Do not duplicate it.
-4. Read naviradio/src/main.rs, naviradio/src/genre_discovery.rs, naviradio/Cargo.toml, naviradio/config.yaml, and naviradio/CHANGELOG.md as needed.
-5. During the initial review, do not modify code, versions, workflows, database schema, or deployment configuration.
+This is an ongoing NaviRadio project. Do not make the user explain the project again. The complete context, history, decisions, and immediate next task are recorded in `docs/NAVIRADIO_FULL_CONTEXT.md`.
 
-## Initial task
-Prepare a concise technical report for the user covering: what Stage 1 actually does in current code; relevant SQLite tables and routes; existing tests and whether they pass; PR #4 and CI/image/release status; what /api/admin/genre-model returns and how it can be reached through the existing app URL; and any discrepancies between this handoff, PR descriptions, and source.
+## Read first
+Read these files completely, in this order:
+1. `AGENTS.md`
+2. `docs/NAVIRADIO_FULL_CONTEXT.md`
+3. `docs/CODEX_HANDOFF.md`
+4. `docs/GENRE_SYSTEM.md`
 
-Do not begin Stage 2 or make changes until the user reviews the report and explicitly chooses the next task.
+The full-context document contains the direct cutover prompt and is the main continuity reference.
 
-## User priorities
-Reliable, explainable genre classification; preserve existing behavior and user data; show implementation and tests, not just theory; one stage at a time. No speculative refactoring, destructive changes, or unapproved deployment.
+## Current stopping point
+We stopped after merging Stage 1 dynamic genre discovery and adding the read-only `/api/admin/genre-model` diagnostic endpoint. The next job is to verify the actual Stage 1 results against the user's Navidrome library—not to start Stage 2.
+
+The user's existing NaviRadio panel URL is:
+`https://ha.lonecraft.net/app/75b332ab_naviradio`
+
+The panel URL is valid. PR #3 specifically exposed the read-only diagnostic endpoint on the normal public listener as well as the HAOS Ingress/admin listener so the user could inspect diagnostics through the existing route without Nginx changes or an Ingress token. Verify the exact path/URL against current route registration and frontend behavior.
+
+## First task — read-only audit only
+1. Check current Git status, branch, recent commits, and open PRs.
+2. Verify PR #4 (0.3.1 add-on version bump) and PR #5 (this handoff).
+3. Inspect CI workflows and latest runs. Distinguish PR checks from GHCR image publication.
+4. Inspect the current add-on config, Cargo version, changelog, and published image tags.
+5. Read the current genre-discovery implementation, database migrations, route registration, and tests.
+6. Determine how the user can safely reach `/api/admin/genre-model` through the existing panel URL.
+7. Report the exact current state and the next evidence needed to evaluate genre grouping.
+
+Do not modify code, merge PRs, bump versions, alter workflows, touch the database, change Nginx, or deploy anything during this initial audit. Do not start Stage 2. Ask for diagnostic output only if it cannot be retrieved through the repository or an available authorized integration.
