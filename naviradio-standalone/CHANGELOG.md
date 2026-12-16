@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — pre-AI development
+
+- Persist versioned per-track similarity fingerprints from Navidrome's existing sonic-neighbour results.
+- Add deterministic recommendation scoring using direct similarity, weighted neighbour overlap, and genre overlap as a tie-breaker.
+- Require sonic evidence; genre overlap alone cannot create a recommendation.
+- Add per-artist result balancing and explainable score components.
+- Add an authenticated admin/Ingress recommendation diagnostic endpoint.
+- Keep the existing station builder and playback behavior unchanged.
+- No separate audio-analysis model, external AI service, LLM, or new Rust dependency.
+
 ## 0.3.0
 
 - Replace the hardcoded genre parent/child list with a library-discovered relationship graph.
