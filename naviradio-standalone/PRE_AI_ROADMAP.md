@@ -37,21 +37,23 @@ Genre overlap alone cannot create a recommendation. Results are deterministic,
 explain their score components, exclude the seed track, and apply a per-artist
 cap to reduce repetitive recommendations.
 
-A protected admin/Ingress diagnostic route exposes ranked candidates for a
-track without changing the existing station builder or playback queue:
+A diagnostic route exposes ranked candidates for a track without changing the
+existing station builder or playback queue:
 `/api/admin/recommendations/{track_id}`
+
+This route is mounted only when NaviRadio is running on its admin listener
+(port 8099 by default, used by HAOS Ingress). The admin listener is expected to
+be protected by HAOS Ingress access controls; it bypasses NaviRadio's ordinary
+listener-session check in the same way as the existing admin configuration and
+scan routes. The route is not registered on the public listener (port 8093).
 
 Optional query parameters:
 - `limit`: 1–100, default 20.
 - `max_per_artist`: 1–10, default 2.
 
-The route uses the existing `is_authenticated` guard and is registered only
-on the admin/Ingress listener, not the public listener.
-
 ## Validation and integration boundary
 
 The standalone project has its own CI workflow running:
-- `cargo fmt -- --check`
 - `cargo test`
 - `cargo check`
 
