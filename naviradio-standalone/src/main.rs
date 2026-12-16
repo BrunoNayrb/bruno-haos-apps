@@ -304,6 +304,13 @@ fn keep_strong(found: Vec<(String, f64)>, self_id: &str, library: &HashSet<Strin
         .collect();
     // The absolute 0.55 floor is the rule. A per-seed relative cutoff can
     // discard otherwise valid evidence from independent source tracks.
+    // Navidrome normally returns strongest matches first, but do not rely on
+    // response ordering when selecting the bounded profile/station neighbourhood.
+    found.sort_by(|(left_id, left_score), (right_id, right_score)| {
+        right_score
+            .total_cmp(left_score)
+            .then(left_id.cmp(right_id))
+    });
     found.truncate(8);
     found
 }
@@ -3030,5 +3037,21 @@ mod tests {
             keep_strong(found, "seed", &library),
             vec![("strong".to_string(), 0.95), ("valid".to_string(), 0.60)]
         );
+    }
+
+    #[test]
+    fn similarity_filter_keeps_the_strongest_eight_even_if_source_order_differs() {
+        let mut library = HashSet::from(["seed".to_string()]);
+        let found = (1..=10)
+            .map(|score| {
+                let id = format!("track-{score:02}");
+                library.insert(id.clone());
+                (id, score as f64 / 10.0)
+            })
+            .collect::<Vec<_>>();
+        let kept = keep_strong(found, "seed", &library);
+        assert_eq!(kept.len(), 8);
+        assert_eq!(kept[0], ("track-10".to_string(), 1.0));
+        assert_eq!(kept[7], ("track-03".to_string(), 0.3));
     }
 }
