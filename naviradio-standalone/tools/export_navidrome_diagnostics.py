@@ -26,12 +26,17 @@ MIN_SIMILARITY = 0.55
 NEIGHBOR_LIMIT = 8
 
 
-def request_json(url: str, data: dict | None = None, timeout: int = 45) -> dict:
+def request_json(url: str, data: dict | None = None, timeout: int = 45,
+                 json_body: bool = False) -> dict:
     encoded = None
     headers = {"User-Agent": CLIENT}
     if data is not None:
-        encoded = urllib.parse.urlencode(data).encode("utf-8")
-        headers["Content-Type"] = "application/x-www-form-urlencoded"
+        if json_body:
+            encoded = json.dumps(data).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        else:
+            encoded = urllib.parse.urlencode(data).encode("utf-8")
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
     request = urllib.request.Request(url, data=encoded, headers=headers)
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return json.loads(response.read().decode("utf-8"))
@@ -95,7 +100,8 @@ def main() -> int:
 
     print("Signing in...")
     login_url = base + "/auth/login"
-    login = request_json(login_url, {"username": username, "password": password})
+    login = request_json(login_url, {"username": username, "password": password},
+                          json_body=True)
     token = login.get("subsonicToken")
     salt = login.get("subsonicSalt")
     authenticated_user = login.get("username") or username
