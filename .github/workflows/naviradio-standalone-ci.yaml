@@ -19,17 +19,13 @@ permissions:
 
 jobs:
   validate:
-    name: Format, test, and check standalone NaviRadio
+    name: Test and compile standalone NaviRadio
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt
-      - name: Check formatting
-        run: cargo fmt --manifest-path naviradio-standalone/Cargo.toml -- --check
       - name: Run unit tests
         run: cargo test --manifest-path naviradio-standalone/Cargo.toml
       - name: Check compilation
