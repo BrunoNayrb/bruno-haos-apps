@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.2
 
 - Persist each track's sonic neighbours during the library scan.
 - Add an admin-only recommendation check at `/api/admin/recommendations/{track_id}`.
