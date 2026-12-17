@@ -788,6 +788,19 @@
               <input type="number" id="cfgCooldown" min="1" max="25" />
             </div>
             <div class="field">
+              <label>Station model URL</label>
+              <input type="text" id="cfgAiUrl" placeholder="https://api.x.ai/v1" />
+            </div>
+            <div class="field">
+              <label>Station model name</label>
+              <input type="text" id="cfgAiModel" placeholder="grok-4" />
+            </div>
+            <div class="field">
+              <label>Station model API key</label>
+              <input type="password" id="cfgAiKey" autocomplete="new-password" placeholder="Leave blank to keep the saved key" />
+              <p style="color:var(--muted); font-size:0.78rem; margin-top:6px;">Once a key is saved, a rescan throws out the old station rules. The model reads the library and creates the genre, decade, and artist stations. Leave the key empty and the old rules stay.</p>
+            </div>
+            <div class="field">
               <label>Minimum songs for a genre or era station</label>
               <input type="number" id="cfgMinTracks" min="1" max="1000" />
             </div>
@@ -1301,18 +1314,6 @@
       if (reasonRes.ok) {
         const rows = await reasonRes.json();
         rows.forEach(row => { stationReasons[row.id] = row.reason; });
-      }
-      if (st.category === 'Era Stations') {
-        const djRes = await fetch('api/stations/' + encodeURIComponent(st.id) + '/dj', { headers: apiHeaders() });
-        if (djRes.ok) {
-          const extra = await djRes.json();
-          extra.forEach(track => {
-            if (!stationTracks.some(existing => existing.id === track.id)) {
-              stationTracks.push(track);
-              if (track.reason) stationReasons[track.id] = track.reason;
-            }
-          });
-        }
       }
       renderDetail();
     }
@@ -2266,6 +2267,10 @@
       document.getElementById('cfgFringe').value = c.fringe_percentage;
       document.getElementById('cfgCooldown').value = c.artist_cooldown;
       document.getElementById('cfgMinTracks').value = c.min_station_tracks;
+      document.getElementById('cfgAiUrl').value = c.ai_base_url || '';
+      document.getElementById('cfgAiModel').value = c.ai_model || '';
+      document.getElementById('cfgAiKey').value = '';
+      document.getElementById('cfgAiKey').placeholder = c.ai_key_saved ? 'Key saved. Type a new key to replace it.' : 'Required before the model can build stations';
 
       const fDiv = document.getElementById('folderCheckboxes');
       if (data.available_folders.length === 0) {
@@ -2298,7 +2303,10 @@
         selected_folders,
         fringe_percentage: parseInt(document.getElementById('cfgFringe').value || '25', 10),
         artist_cooldown: parseInt(document.getElementById('cfgCooldown').value || '6', 10),
-        min_station_tracks: parseInt(document.getElementById('cfgMinTracks').value || '10', 10)
+        min_station_tracks: parseInt(document.getElementById('cfgMinTracks').value || '10', 10),
+        ai_base_url: document.getElementById('cfgAiUrl').value,
+        ai_model: document.getElementById('cfgAiModel').value,
+        ai_api_key: document.getElementById('cfgAiKey').value
       };
       await fetch('api/admin/config', {
         method: 'POST',

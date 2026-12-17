@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0
+
+- A saved station-model key replaces the old genre, decade, and artist station rules on the next scan. The model reads the library and decides those stations. File tags are hints, not orders. Without a key, the previous rules still run.
+
 ## 0.3.3
 
 - Era stations can add songs that have a direct sonic match to a song already on the station, up to 50. Same-decade songs come first, then songs within five years. A genre tag alone cannot add a song. The saved station is not changed.
