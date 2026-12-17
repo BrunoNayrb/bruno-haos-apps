@@ -253,6 +253,120 @@ pub fn rank_recommendations(
     selected
 }
 
+pub const DJ_TARGET: usize = 50;
+const DJ_DIRECT_FLOOR: f64 = 0.55;
+const DJ_ADDED_PER_ARTIST: usize = 2;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StationAddition {
+    pub track_id: String,
+    pub direct_score: f64,
+    pub in_station_years: bool,
+    pub reason: String,
+}
+
+/// Add library songs to a station's listening queue.
+///
+/// Additions need a direct sonic match of at least 0.55 to a song already on
+/// the station. Genre overlap cannot qualify a song. When the station has a
+/// year window, songs from that window are used first, then songs within five
+/// years of it. Nothing else is added. At most two added songs share an artist.
+pub fn extend_station(
+    core_ids: &[String],
+    profiles: &HashMap<String, TrackProfile>,
+    years: Option<(u16, u16)>,
+    target: usize,
+) -> Vec<StationAddition> {
+    let core: HashSet<&str> = core_ids.iter().map(String::as_str).collect();
+    if target <= core.len() {
+        return Vec::new();
+    }
+    let mut best: HashMap<String, f64> = HashMap::new();
+    for seed_id in &core {
+        let Some(seed) = profiles.get(*seed_id) else {
+            continue;
+        };
+        for candidate in profiles.values() {
+            if core.contains(candidate.track_id.as_str()) {
+                continue;
+            }
+            let direct = direct_similarity(seed, candidate);
+            if direct < DJ_DIRECT_FLOOR {
+                continue;
+            }
+            best.entry(candidate.track_id.clone())
+                .and_modify(|current| *current = current.max(direct))
+                .or_insert(direct);
+        }
+    }
+
+    let mut ranked = Vec::new();
+    for (track_id, direct) in best {
+        let Some(profile) = profiles.get(&track_id) else {
+            continue;
+        };
+        let in_station_years = match years {
+            Some((start, end)) => profile
+                .year
+                .map(|year| (start..=end).contains(&year))
+                .unwrap_or(false),
+            None => true,
+        };
+        let near_enough = match years {
+            Some((start, end)) => profile
+                .year
+                .map(|year| {
+                    let first = start.saturating_sub(5);
+                    let last = end.saturating_add(5);
+                    (first..=last).contains(&year)
+                })
+                .unwrap_or(false),
+            None => true,
+        };
+        if !near_enough {
+            continue;
+        }
+        let reason = if years.is_none() || in_station_years {
+            format!("sounds like a song on this station ({direct:.2})")
+        } else {
+            format!("sounds like a song on this station ({direct:.2}), from a neighbouring year")
+        };
+        ranked.push(StationAddition {
+            track_id,
+            direct_score: direct,
+            in_station_years,
+            reason,
+        });
+    }
+    ranked.sort_by(|left, right| {
+        right
+            .in_station_years
+            .cmp(&left.in_station_years)
+            .then(right.direct_score.total_cmp(&left.direct_score))
+            .then(left.track_id.cmp(&right.track_id))
+    });
+
+    let mut per_artist: HashMap<String, usize> = HashMap::new();
+    let mut added = Vec::new();
+    for candidate in ranked {
+        if core.len() + added.len() >= target {
+            break;
+        }
+        let artist = profiles
+            .get(&candidate.track_id)
+            .map(|profile| profile.artist_key.clone())
+            .filter(|artist| !artist.is_empty())
+            .unwrap_or_else(|| format!("__track:{}", candidate.track_id));
+        let count = per_artist.entry(artist).or_default();
+        if *count >= DJ_ADDED_PER_ARTIST {
+            continue;
+        }
+        *count += 1;
+        added.push(candidate);
+    }
+    added
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -360,5 +474,46 @@ mod tests {
         assert!(results.iter().any(|item| item.track_id == "a1"));
         assert!(results.iter().any(|item| item.track_id == "b1"));
         assert!(!results.iter().any(|item| item.track_id == "a2"));
+    }
+
+    fn timed(id: &str, artist: &str, year: u16, neighbors: &[(&str, f64)]) -> TrackProfile {
+        let neighbors = neighbors
+            .iter()
+            .map(|(id, score)| (id.to_string(), *score))
+            .collect::<Vec<_>>();
+        build_track_profile(id, artist, Some(year), &["rock".into()], &neighbors)
+    }
+
+    #[test]
+    fn station_fill_keeps_same_decade_direct_matches_and_rejects_genre_only() {
+        let profiles = HashMap::from([
+            ("core".into(), timed("core", "queen", 1975, &[("fit", 0.9), ("late", 0.8), ("dust", 0.2)])),
+            ("fit".into(), timed("fit", "heart", 1977, &[])),
+            ("late".into(), timed("late", "the who", 1982, &[])),
+            ("dust".into(), timed("dust", "blondie", 1978, &[])),
+            ("tagged".into(), timed("tagged", "boston", 1976, &[])),
+        ]);
+        let added = extend_station(&["core".into()], &profiles, Some((1970, 1979)), 50);
+        assert_eq!(added.len(), 2);
+        assert_eq!(added[0].track_id, "fit");
+        assert!(added[0].in_station_years);
+        assert_eq!(added[1].track_id, "late");
+        assert!(!added[1].in_station_years);
+    }
+
+    #[test]
+    fn station_fill_stops_at_the_target_and_caps_one_artist() {
+        let profiles = HashMap::from([
+            ("core".into(), timed("core", "queen", 1975, &[
+                ("a1", 0.95), ("a2", 0.94), ("a3", 0.93), ("b1", 0.80),
+            ])),
+            ("a1".into(), timed("a1", "heart", 1976, &[])),
+            ("a2".into(), timed("a2", "heart", 1977, &[])),
+            ("a3".into(), timed("a3", "heart", 1978, &[])),
+            ("b1".into(), timed("b1", "free", 1973, &[])),
+        ]);
+        let added = extend_station(&["core".into()], &profiles, Some((1970, 1979)), 50);
+        let ids: Vec<&str> = added.iter().map(|item| item.track_id.as_str()).collect();
+        assert_eq!(ids, vec!["a1", "a2", "b1"]);
     }
 }

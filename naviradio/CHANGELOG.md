@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.3
+
+- Era stations can add songs that have a direct sonic match to a song already on the station, up to 50. Same-decade songs come first, then songs within five years. A genre tag alone cannot add a song. The saved station is not changed.
+
 ## 0.3.2
 
 - Persist each track's sonic neighbours during the library scan.

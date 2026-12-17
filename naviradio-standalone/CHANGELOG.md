@@ -9,6 +9,7 @@
 - Add an admin/Ingress-only recommendation diagnostic endpoint.
 - Keep the existing station builder and playback behavior unchanged.
 - Add a Similar button that queues songs by the sonic scorer without changing genre, era, or artist stations.
+- Era stations can add direct sonic matches to the listening queue, up to 50, without rewriting the saved station.
 
 ## 0.3.0
 

@@ -1302,6 +1302,18 @@
         const rows = await reasonRes.json();
         rows.forEach(row => { stationReasons[row.id] = row.reason; });
       }
+      if (st.category === 'Era Stations') {
+        const djRes = await fetch('api/stations/' + encodeURIComponent(st.id) + '/dj', { headers: apiHeaders() });
+        if (djRes.ok) {
+          const extra = await djRes.json();
+          extra.forEach(track => {
+            if (!stationTracks.some(existing => existing.id === track.id)) {
+              stationTracks.push(track);
+              if (track.reason) stationReasons[track.id] = track.reason;
+            }
+          });
+        }
+      }
       renderDetail();
     }
 
@@ -1337,7 +1349,11 @@
       const h1 = document.createElement('h1');
       h1.textContent = st.name;
       const desc = document.createElement('p');
-      desc.textContent = stationTracks.length + ' songs · ' + (st.description || '');
+      const added = stationTracks.filter(track => track.is_fringe).length;
+      const tagged = stationTracks.length - added;
+      desc.textContent = added
+        ? tagged + ' from the era, plus ' + added + ' that sound like them'
+        : stationTracks.length + ' songs';
       const actions = document.createElement('div');
       actions.className = 'hero-actions';
       const play = document.createElement('button');

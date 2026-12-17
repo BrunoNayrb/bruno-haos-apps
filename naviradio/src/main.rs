@@ -1,7 +1,7 @@
 mod genre_discovery;
 mod recommendation;
 use genre_discovery::{discover_genres, genre_key};
-use recommendation::{build_track_profile, rank_recommendations, TrackProfile};
+use recommendation::{build_track_profile, extend_station, rank_recommendations, TrackProfile, DJ_TARGET};
 
 use axum::{
     body::{Body, Bytes},
@@ -1286,6 +1286,60 @@ async fn api_station_reasons(
         })
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(rows.filter_map(Result::ok).collect()))
+}
+
+fn era_years(station_id: &str) -> Option<(u16, u16)> {
+    let rest = station_id.strip_prefix("era-")?;
+    let decade = rest.split_once('-').map(|(decade, _)| decade).unwrap_or(rest);
+    let start = decade_index(decade);
+    if start == 0 {
+        return None;
+    }
+    Some((start, start + 9))
+}
+
+async fn api_station_dj(
+    State(state): State<AppState>,
+    Path(station_id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<serde_json::Value>>, StatusCode> {
+    if !is_authenticated(&state, &headers) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let conn = state.db.lock().unwrap();
+    let (category, core_raw): (String, String) = conn
+        .query_row(
+            "SELECT category, core_tracks_json FROM stations WHERE id = ?1",
+            params![station_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .map_err(|_| StatusCode::NOT_FOUND)?;
+    if category != "Era Stations" {
+        return Ok(Json(Vec::new()));
+    }
+    let years = era_years(&station_id);
+    let core_ids: Vec<String> = serde_json::from_str(&core_raw).unwrap_or_default();
+    let profiles = load_profiles(&conn)?;
+    let additions = extend_station(&core_ids, &profiles, years, DJ_TARGET);
+    let mut out = Vec::new();
+    for addition in additions {
+        if let Ok((title, artist, album, duration)) = conn.query_row(
+            "SELECT title, artist, album, duration FROM tracks WHERE id = ?1",
+            params![addition.track_id],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, u32>(3)?)),
+        ) {
+            out.push(serde_json::json!({
+                "id": addition.track_id,
+                "title": title,
+                "artist": artist,
+                "album": album,
+                "duration": duration,
+                "is_fringe": true,
+                "reason": addition.reason,
+            }));
+        }
+    }
+    Ok(Json(out))
 }
 
 async fn api_station_queue(
@@ -2974,6 +3028,7 @@ fn build_router(state: AppState) -> Router {
         .route("/api/stations/:id/tracks", get(api_station_tracks))
         .route("/api/stations/:id/reasons", get(api_station_reasons))
         .route("/api/stations/:id/queue", get(api_station_queue))
+        .route("/api/stations/:id/dj", get(api_station_dj))
         .route("/api/tracks/:id/radio", get(api_track_radio))
         .route("/api/stream/:id", get(proxy_stream))
         .route("/api/cover/:id", get(proxy_cover))
