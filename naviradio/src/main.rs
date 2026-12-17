@@ -1,5 +1,4 @@
 mod genre_discovery;
-mod ai_stations;
 mod recommendation;
 use genre_discovery::{discover_genres, genre_key};
 use recommendation::{build_track_profile, extend_station, rank_recommendations, TrackProfile, DJ_TARGET};
@@ -59,12 +58,6 @@ struct AppConfig {
     fringe_percentage: u32,
     artist_cooldown: usize,
     min_station_tracks: usize,
-    #[serde(default)]
-    ai_base_url: String,
-    #[serde(default)]
-    ai_api_key: String,
-    #[serde(default)]
-    ai_model: String,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -590,23 +583,6 @@ fn load_config(conn: &Connection) -> AppConfig {
             .parse::<usize>()
             .unwrap_or(10)
             .clamp(1, 1000),
-        ai_base_url: {
-            let saved = get_val("ai_base_url", "https://api.x.ai/v1");
-            if saved.trim().is_empty() {
-                "https://api.x.ai/v1".to_string()
-            } else {
-                saved.trim_end_matches('/').to_string()
-            }
-        },
-        ai_api_key: get_val("ai_api_key", ""),
-        ai_model: {
-            let saved = get_val("ai_model", "grok-4");
-            if saved.trim().is_empty() {
-                "grok-4".to_string()
-            } else {
-                saved.trim().to_string()
-            }
-        },
     }
 }
 
@@ -1698,10 +1674,7 @@ async fn admin_get_config(State(state): State<AppState>) -> impl IntoResponse {
             "fringe_percentage": cfg.fringe_percentage,
             "artist_cooldown": cfg.artist_cooldown,
             "min_station_tracks": cfg.min_station_tracks,
-            "password_saved": !cfg.navidrome_pass.is_empty(),
-            "ai_base_url": cfg.ai_base_url,
-            "ai_model": cfg.ai_model,
-            "ai_key_saved": !cfg.ai_api_key.trim().is_empty()
+            "password_saved": !cfg.navidrome_pass.is_empty()
         },
         "available_folders": folders,
         "local_users": users
@@ -1731,21 +1704,6 @@ async fn admin_save_config(
     save_setting(&conn, "fringe_percentage", &cfg.fringe_percentage.to_string());
     save_setting(&conn, "artist_cooldown", &cfg.artist_cooldown.to_string());
     save_setting(&conn, "min_station_tracks", &cfg.min_station_tracks.to_string());
-    let ai_url = if cfg.ai_base_url.trim().is_empty() {
-        "https://api.x.ai/v1".to_string()
-    } else {
-        cfg.ai_base_url.trim_end_matches('/').to_string()
-    };
-    let ai_model = if cfg.ai_model.trim().is_empty() {
-        "grok-4".to_string()
-    } else {
-        cfg.ai_model.trim().to_string()
-    };
-    save_setting(&conn, "ai_base_url", &ai_url);
-    save_setting(&conn, "ai_model", &ai_model);
-    if !cfg.ai_api_key.trim().is_empty() {
-        save_setting(&conn, "ai_api_key", cfg.ai_api_key.trim());
-    }
 
     Json(serde_json::json!({ "status": "saved" }))
 }
@@ -2280,36 +2238,6 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
         placed_ids.len()
     ));
 
-    let ai_built = if cfg.ai_api_key.trim().is_empty() {
-        None
-    } else {
-        if let Ok(mut job) = state.scan.lock() {
-            job.message = "The station model is reading the library and building the stations...".to_string();
-        }
-        log_ha("station model is reading the library");
-        let catalog = all_tracks
-            .iter()
-            .map(|track| ai_stations::CatalogTrack {
-                id: track.0.clone(),
-                title: track.1.clone(),
-                artist: track.2.clone(),
-                album: track.4.clone(),
-                year: track_years.get(&track.0).copied(),
-                genres: track_file_tags.get(&track.0).cloned().unwrap_or_default(),
-            })
-            .collect::<Vec<_>>();
-        let built = ai_stations::request_stations(
-            &state.http,
-            &cfg.ai_base_url,
-            &cfg.ai_api_key,
-            &cfg.ai_model,
-            &catalog,
-        )
-        .await?;
-        log_ha(&format!("station model returned {} stations", built.len()));
-        Some(built)
-    };
-
     let conn = state.db.lock().unwrap();
     struct ScanTx<'a> {
         conn: &'a Connection,
@@ -2463,7 +2391,6 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
         ))?;
     }
 
-    if ai_built.is_none() {
     for (station_id, name, ids) in &sound_stations {
         let cover = all_tracks
             .iter()
@@ -2490,9 +2417,7 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
         stations_built += 1;
         log_ha(&format!("genre station {name} songs={}", ids.len()));
     }
-    }
 
-    if ai_built.is_none() {
     let era_floor = 8usize;
     let mut era_buckets: HashMap<(String, String), (String, Vec<String>, String)> = HashMap::new();
     let mut main_members: HashMap<String, HashSet<String>> = HashMap::new();
@@ -2746,48 +2671,6 @@ async fn perform_scan_and_build(state: &AppState, req: &ScanRequest) -> Result<(
     log_ha(&format!(
         "artist fringe admitted={admitted_artists} rejected={rejected_artists}"
     ));
-    }
-    if let Some(built) = &ai_built {
-        reasons.clear();
-        for station in built {
-            let cover = all_tracks
-                .iter()
-                .find(|track| station.track_ids.iter().any(|id| id == &track.0) && !track.8.is_empty())
-                .map(|track| track.8.clone())
-                .unwrap_or_default();
-            let is_fav = if existing_favorites.contains(&station.id) { 1 } else { 0 };
-            let description = if station.reason.is_empty() {
-                format!("{} songs", station.track_ids.len())
-            } else {
-                format!("{} songs. {}", station.track_ids.len(), station.reason)
-            };
-            conn.execute(
-                "INSERT INTO stations (id, name, category, description, core_tracks_json, fringe_tracks_json, cover_id, is_favorite)
-                 VALUES (?1, ?2, ?3, ?4, ?5, '[]', ?6, ?7)",
-                params![
-                    station.id,
-                    station.name,
-                    station.category,
-                    description,
-                    serde_json::to_string(&station.track_ids).map_err(|e| format!("Could not save station {}: {e}", station.name))?,
-                    cover,
-                    is_fav
-                ],
-            )
-            .map_err(|e| format!("Could not save station {}: {e}", station.name))?;
-            for track_id in &station.track_ids {
-                reasons.push((station.id.clone(), track_id.clone(), station.reason.clone()));
-            }
-            stations_built += 1;
-            placed += station.track_ids.len();
-            log_ha(&format!(
-                "model station {} [{}] songs={}",
-                station.name,
-                station.category,
-                station.track_ids.len()
-            ));
-        }
-    }
     for (station_id, track_id, reason) in &reasons {
         conn.execute(
             "INSERT OR REPLACE INTO station_reasons (station_id, track_id, reason) VALUES (?1, ?2, ?3)",
